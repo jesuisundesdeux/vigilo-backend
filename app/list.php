@@ -8,6 +8,7 @@ $sresample=200;
 $query = mysqli_query($db, "SELECT * FROM obs_list ORDER BY obs_time DESC");
 
 if (mysqli_num_rows($query) > 0) {
+  echo '<meta http-equiv="content-type" content="text/html; charset=utf-8" />';
   echo '<table cellpadding="0" cellspacing="0" class="db-table">';
   echo '<tr><th>time</th><th>street_name</th><th>comment</th><th>categorie<th>photo</th><th>approved</th></tr>';
   while ($result = mysqli_fetch_array($query)) {
