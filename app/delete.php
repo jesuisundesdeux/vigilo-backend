@@ -57,7 +57,7 @@ if(mysqli_num_rows($checktoken_query) == 1) {
   delete_map_cache($token);
 }
 else {
-    error_log("ADD_IMAGE : Token : ".$token." and/or secretid : ".$secretid." do not exist.");
+    error_log("DELETE_OBS : Token : ".$token." and/or secretid : ".$secretid." do not exist.");
     $status = 1;
 
 }
