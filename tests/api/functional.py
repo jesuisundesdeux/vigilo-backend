@@ -1441,8 +1441,11 @@ class T15PasswordLinks(unittest.TestCase):
                 'role_login': 't15staff', 'role_password': '', 'role_key': ''}
         page = admin('index.php?page=accounts', form)
         self.assertIn('Un mot de passe est obligatoire', page, 'login without password nor link refused')
-        page = admin('index.php?page=accounts', dict(form, role_name='moderator', password_link_new='1'))
-        self.assertIn('ne sert qu&#039;aux comptes admin et citystaff', page.replace("'", '&#039;'), 'no link for a moderator')
+        # The password-link checkbox (like login / password) only applies to admin & citystaff:
+        # for a moderator it is ignored, the account is created without a link and without error.
+        page = admin('index.php?page=accounts', dict(form, role_name='moderator', role_login='', password_link_new='1'))
+        self.assertIn('(moderator) ajouté', page, 'moderator created, password-link checkbox ignored')
+        self.assertNotIn('password.php?token=', page, 'no password link created for a moderator')
         page = admin('index.php?page=accounts', dict(form, password_link_new='1'))
         self.assertIn('ajouté', page)
         links = re.findall(r'/admin/password\.php\?token=([a-f0-9]{64})', page)
