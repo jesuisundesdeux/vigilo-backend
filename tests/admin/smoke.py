@@ -379,7 +379,18 @@ def main():
     with urllib.request.urlopen(args.base.rstrip('/') + '/acl.php?key=' + provided, timeout=30) as r:
         check(json.loads(r.read().decode('utf-8')).get('role') == 'moderator', 'provided key recognised by acl.php')
     status, _, page = admin.request('index.php?page=accounts', dict(moderator, csrf_token=admin.token(page), role_key=provided))
-    check('déjà utilisée' in page, 'provided key already used refused')
+    check('déjà utilisée par le compte' in page, 'provided key already used refused, naming the conflicting account')
+
+    # A moderator uses its key only: login, password and the password-link checkbox apply to
+    # admin / citystaff only and must be ignored (not blocking) for a moderator.
+    status, _, page = admin.request('index.php?page=accounts')
+    modo_creds = {'role_id': '0', 'role_name': 'moderator', 'role_owner': 'Modo creds', 'role_login': 'modo-login',
+                  'role_password': 'un-mot-de-passe-long', 'role_city_present': '1', 'password_link_new': '1'}
+    status, _, page = admin.request('index.php?page=accounts', dict(modo_creds, csrf_token=admin.token(page)))
+    clean('moderator with login/password/link fields', status, page)
+    check('(moderator) ajouté' in page, 'moderator created despite login/password/link fields')
+    check('mot de passe est obligatoire' not in page and 'Le lien pour choisir le mot de passe ne sert' not in page,
+          'moderator not blocked by login/password/link fields')
 
     # Categories: national one disabled then enabled again, category of the instance added, edited, deleted
     status, _, page = admin.request('index.php?page=categories')

@@ -109,6 +109,19 @@ function getrole($privatekey, $acls)
     return False;
 }
 
+/* Login of the account owning an API key (for the audit log of the public routes); '' if none */
+function role_login_for_key($db, $key)
+{
+    if ($key === null || $key === '') {
+        return '';
+    }
+    $query = mysqli_query($db, "SELECT role_login FROM obs_roles WHERE role_key = '" . mysqli_real_escape_string($db, $key) . "' LIMIT 1");
+    if ($query && $row = mysqli_fetch_assoc($query)) {
+        return (string) $row['role_login'];
+    }
+    return '';
+}
+
 /*
  * Street of an address without its house number ("5 bis, Avenue de Lodève" => "Avenue de Lodève"),
  * spaces collapsed. vigilo_street_key() is the key to compare streets: without case, accents,
