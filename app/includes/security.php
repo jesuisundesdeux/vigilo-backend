@@ -167,11 +167,17 @@ function login_clear_failures($db, $login)
 }
 
 /* Audit log of privileged actions (#75) */
-function audit_log($action, $target = '', $details = '')
+// $login / $role override the session actor: used by the public API routes (approve.php,
+// delete.php), which authenticate by key and have no admin session.
+function audit_log($action, $target = '', $details = '', $login = null, $role = null)
 {
     global $db;
-    $login = isset($_SESSION['login']) ? $_SESSION['login'] : '';
-    $role  = isset($_SESSION['role']) ? $_SESSION['role'] : '';
+    if ($login === null) {
+        $login = isset($_SESSION['login']) ? $_SESSION['login'] : '';
+    }
+    if ($role === null) {
+        $role = isset($_SESSION['role']) ? $_SESSION['role'] : '';
+    }
     if (is_array($details)) {
         $details = json_encode($details, JSON_UNESCAPED_UNICODE);
     }

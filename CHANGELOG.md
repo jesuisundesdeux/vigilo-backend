@@ -2,6 +2,15 @@
 
 ## 0.0.41
 
+### Journal (administration)
+- **Les actions de modération faites depuis l'application web sont désormais journalisées.** La
+  publication / dépublication (`approve.php`) et la suppression par un modérateur (`delete.php`) se font
+  par clé, sans session d'admin : elles n'apparaissaient donc pas dans le journal. Elles y figurent
+  maintenant (`observation_approve` / `observation_delete`, `via: api`), avec le **login du modérateur**
+  (ou son rôle quand le compte n'a qu'une clé). `audit_log()` accepte un acteur explicite
+  (login / rôle) pour ces routes publiques. Une suppression par l'auteur lui-même (via `secretid`)
+  n'est pas une action de modération et n'est pas journalisée.
+
 ### Comptes (administration)
 - **Création d'un compte modérateur débloquée** : les champs *Login*, *Mot de passe* et *Envoyer un lien pour choisir
   le mot de passe* sont désormais réservés aux comptes **admin** et **citystaff** (ceux qui se connectent). Pour un
