@@ -209,8 +209,14 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
             }
         }
 
+        // Login, password and password link are only meaningful for admin / citystaff accounts
+        // (who sign in). A moderator / guest uses its API key only, so these fields are ignored
+        // for them (no login/password stored, no blocking "password required" / "link" error).
+        $final_role_name = isset($set['role_name']) ? $set['role_name'] : (string) $old['role_name'];
+        $uses_login      = in_array($final_role_name, array('admin', 'citystaff'), true);
+
         // Login
-        if (isset($_POST['role_login']) && is_string($_POST['role_login'])) {
+        if ($uses_login && isset($_POST['role_login']) && is_string($_POST['role_login'])) {
             $role_login = trim($_POST['role_login']);
             if (strlen($role_login) > 60) {
                 $errors[] = 'Le login est trop long (60 caractères maximum).';
@@ -227,7 +233,7 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
         }
 
         // Password: empty field keeps the current password
-        if (isset($_POST['role_password']) && is_string($_POST['role_password']) && $_POST['role_password'] !== '') {
+        if ($uses_login && isset($_POST['role_password']) && is_string($_POST['role_password']) && $_POST['role_password'] !== '') {
             $password = $_POST['role_password'];
             $length   = function_exists('mb_strlen') ? mb_strlen($password, 'UTF-8') : strlen($password);
             if ($length < ACCOUNT_PASSWORD_MIN_LENGTH) {
@@ -241,15 +247,17 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
         if ($creating && !isset($set['role_name'])) {
             $errors[] = 'Le rôle est obligatoire.';
         }
-        // A login without password could not sign in, unless a link lets the person choose it
+        // A login without password could not sign in, unless a link lets the person choose it.
+        // Only for admin / citystaff: ignored (never blocking) for a moderator / guest.
         $final_login = isset($set['role_login']) ? $set['role_login'] : (string) $old['role_login'];
-        $want_link   = !empty($_POST['password_link_new']);
-        $link_role   = isset($set['role_name']) ? $set['role_name'] : (string) $old['role_name'];
-        if ($want_link && ($final_login === '' || !in_array($link_role, array('admin', 'citystaff'), true))) {
-            $errors[] = 'Le lien pour choisir le mot de passe ne sert qu\'aux comptes admin et citystaff qui ont un login.';
-        }
-        if (!$want_link && $final_login !== '' && ($creating || isset($set['role_login'])) && !isset($set['role_password']) && (string) $old['role_password'] === '') {
-            $errors[] = 'Un mot de passe est obligatoire pour un compte avec login (ou cocher « Envoyer un lien pour choisir le mot de passe »).';
+        $want_link   = $uses_login && !empty($_POST['password_link_new']);
+        if ($uses_login) {
+            if (!empty($_POST['password_link_new']) && $final_login === '') {
+                $errors[] = 'Le lien pour choisir le mot de passe ne sert qu\'aux comptes admin et citystaff qui ont un login.';
+            }
+            if (!$want_link && $final_login !== '' && ($creating || isset($set['role_login'])) && !isset($set['role_password']) && (string) $old['role_password'] === '') {
+                $errors[] = 'Un mot de passe est obligatoire pour un compte avec login (ou cocher « Envoyer un lien pour choisir le mot de passe »).';
+            }
         }
 
         // Cities of a citystaff (#237, #270): clean JSON array of city names
@@ -282,9 +290,13 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
         if (!preg_match('/^[A-Za-z0-9]{20,64}$/', $provided_key)) {
             $errors[] = 'La clé fournie doit contenir de 20 à 64 lettres ou chiffres.';
         } else {
-            $query_key = mysqli_query($db, "SELECT role_id FROM obs_roles WHERE role_key = '" . mysqli_real_escape_string($db, $provided_key) . "' AND role_id <> " . $roleid . " LIMIT 1");
-            if (!$query_key || mysqli_fetch_array($query_key)) {
-                $errors[] = 'Cette clé est déjà utilisée par un autre compte.';
+            $query_key = mysqli_query($db, "SELECT role_id, role_login, role_name FROM obs_roles WHERE role_key = '" . mysqli_real_escape_string($db, $provided_key) . "' AND role_id <> " . $roleid . " LIMIT 1");
+            if (!$query_key) {
+                $errors[] = 'Impossible de vérifier la clé fournie, merci de réessayer.';
+            } elseif ($dup_key = mysqli_fetch_array($query_key)) {
+                // Name the conflicting account so the admin can see which one already holds the key
+                $dup_who   = (string) $dup_key['role_login'] !== '' ? 'login <strong>' . h($dup_key['role_login']) . '</strong>' : 'rôle ' . h($dup_key['role_name']);
+                $errors[]  = 'Cette clé est déjà utilisée par le compte <strong>#' . intval($dup_key['role_id']) . '</strong> (' . $dup_who . ').';
             } elseif ($creating || $provided_key !== (string) $old['role_key']) {
                 $set['role_key']     = $provided_key;
                 $changes['role_key'] = '(clé fournie)';
@@ -487,12 +499,12 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
             <label class="form-label" for="role_owner">Nom utilisateur</label>
             <input type="text" class="form-control" id="role_owner" name="role_owner" maxlength="255" />
           </div>
-          <div class="col-md-5">
+          <div class="col-md-5" data-account-credentials>
             <label class="form-label" for="role_login">Login</label>
             <input type="text" class="form-control" id="role_login" name="role_login" maxlength="60" autocomplete="off" />
             <div class="form-text">Vide : compte utilisable seulement avec sa clé API.</div>
           </div>
-          <div class="col-md-7">
+          <div class="col-md-7" data-account-credentials>
             <label class="form-label" for="role_password">Mot de passe</label>
             <input type="password" class="form-control" id="role_password" name="role_password" minlength="<?= intval(ACCOUNT_PASSWORD_MIN_LENGTH) ?>" autocomplete="new-password" />
             <div class="form-text" data-account-password></div>
@@ -536,7 +548,13 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
     var form = document.querySelector('#accountModal form');
     var role = form.elements['role_name'];
     var cities = form.querySelector('[data-account-cities]');
-    function sync() { cities.hidden = role.value !== 'citystaff'; }
+    var creds = form.querySelectorAll('[data-account-credentials]');
+    function sync() {
+      // Login / password / link only for admin & citystaff (who sign in); a moderator uses its key
+      var usesLogin = role.value === 'admin' || role.value === 'citystaff';
+      creds.forEach(function (el) { el.hidden = !usesLogin; });
+      cities.hidden = role.value !== 'citystaff';
+    }
     role.addEventListener('change', sync);
     form.addEventListener('vigilo:filled', function (event) {
       var values = event.detail;

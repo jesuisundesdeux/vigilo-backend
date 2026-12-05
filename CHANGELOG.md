@@ -2,11 +2,22 @@
 
 ## 0.0.41
 
+### Comptes (administration)
+- **Création d'un compte modérateur débloquée** : les champs *Login*, *Mot de passe* et *Envoyer un lien pour choisir
+  le mot de passe* sont désormais réservés aux comptes **admin** et **citystaff** (ceux qui se connectent). Pour un
+  **modérateur / invité** (clé seule) ils sont masqués dans le formulaire et ignorés à l'enregistrement : remplir un
+  login, un mot de passe ou cocher la case ne bloque plus la création (`app/admin/inc/accounts.php`).
+- **Clé « déjà utilisée »** : le message indique maintenant **quel compte** (#id, login ou rôle) détient déjà la clé,
+  pour pouvoir la libérer ; un échec de la requête de vérification n'est plus confondu avec un doublon.
+
 ### Fréquentation (statistiques de visites)
 - Affichage des graphiques corrigé : les libellés du graphique « Par type d'appel » (barres horizontales) étaient
   surdimensionnés et noirs, donc illisibles et invisibles en thème sombre (règle CSS `.label` présente dans
   `report.css` mais pas dans `admin.css`) ; la valeur au-dessus de la plus haute colonne était tronquée (marge haute
   ajoutée dans `report_svg_columns`, qui profite aussi aux graphiques des rapports).
+- **Mise en page des graphiques sur mobile** : le SVG (texte en unités de `viewBox`) rapetissait jusqu'à l'illisible
+  sur petit écran et grossissait sur grand écran. La largeur est désormais plafonnée et les graphiques défilent
+  horizontalement quand la carte est plus étroite qu'eux (CSS `.problem-chart`), ce qui garde un texte lisible.
 
 ## 0.0.40
 
