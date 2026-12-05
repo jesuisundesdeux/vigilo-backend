@@ -21,6 +21,7 @@ $cwd = dirname(__FILE__);
 
 require_once("{$cwd}/includes/common.php");
 require_once("{$cwd}/includes/functions.php");
+require_once("{$cwd}/includes/security.php");
 
 $images_path = "{$cwd}/" . $config['DATA_PATH'] . "images/";
 
@@ -43,10 +44,13 @@ if (isset($_GET['secretid'])) {
 } else {
     $secretid = 0;
 }
-$status = 0;
-$token  = mysqli_real_escape_string($db, $token);
+$status    = 0;
+$token_raw = $token;
+$token     = mysqli_real_escape_string($db, $token);
 
-if (getrole($key, $acls) == "admin" OR getrole($key, $acls) == "moderator") {
+$role        = getrole($key, $acls);
+$by_moderator = ($role == "admin" OR $role == "moderator");
+if ($by_moderator) {
     $checktoken_query = mysqli_query($db, "SELECT obs_token FROM obs_list WHERE obs_token='" . $token . "' LIMIT 1");
 } else {
     $checktoken_query = mysqli_query($db, "SELECT obs_token FROM obs_list WHERE obs_token='" . $token . "' AND obs_secretid='" . $secretid . "' LIMIT 1");
@@ -58,6 +62,11 @@ if (mysqli_num_rows($checktoken_query) == 1) {
         unlink($images_path . basename($token) . '.jpg');
     }
     delete_token_cache($token);
+    /* Journal (#75): a moderator deleting from the web app (by key). Author self-deletes
+       (by secretid) are not moderation actions and are not logged. */
+    if ($by_moderator) {
+        audit_log('observation_delete', $token_raw, array('via' => 'api'), role_login_for_key($db, $key), $role);
+    }
 } else {
     jsonError($error_prefix, "Token : " . $token . " and/or secretid : " . $secretid . " do not exist.", "TOKENNOTPROVIDED", 400);
 }

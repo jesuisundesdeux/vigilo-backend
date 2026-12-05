@@ -371,6 +371,9 @@ class T04ObservationWorkflow(unittest.TestCase):
         self.assertEqual(r.json(), {'status': '0'})
         self.assertEqual(call('get_issues.php', {'token': token}).json()[0]['approved'], '1')
         self.assertEqual(call('get_photo.php', {'token': token}).status, 200)
+        # Moderation from the web app (by key) is recorded in the admin journal (#75)
+        self.assertEqual(sql("SELECT audit_login, audit_role FROM obs_audit_log WHERE audit_action='observation_approve' AND audit_target='%s' ORDER BY audit_id DESC LIMIT 1" % token),
+                         'modo\tmoderator', 'web app moderation logged in the audit journal')
 
         r = call('add_image.php', {'token': token, 'secretid': secret}, raw=PHOTO)
         self.assertEqual(r.status, 403, 'approved photo can not be replaced by its author')
@@ -393,12 +396,18 @@ class T04ObservationWorkflow(unittest.TestCase):
         self.assertEqual(r.json(), {'status': 0})
         self.assertEqual(issue_tokens({'token': token, 'key': ADMIN}), [])
         self.assertEqual(call('get_photo.php', {'token': token, 'key': ADMIN}).status, 404)
+        # An author deleting their own observation (by secretid) is not a moderation action: not logged
+        self.assertEqual(sql("SELECT COUNT(*) FROM obs_audit_log WHERE audit_action='observation_delete' AND audit_target='%s'" % token),
+                         '0', 'author self-delete not logged as moderation')
 
     def test_delete_with_admin_key(self):
         r = create()
         token = r.json()['token']
         self.assertEqual(call('delete.php', {'token': token, 'key': ADMIN}).status, 200)
         self.assertEqual(call('approve.php', {'token': token, 'key': ADMIN}).status, 400, 'deleted')
+        # A moderator / admin deleting from the web app is recorded in the journal (#75)
+        self.assertEqual(sql("SELECT audit_login, audit_role FROM obs_audit_log WHERE audit_action='observation_delete' AND audit_target='%s' ORDER BY audit_id DESC LIMIT 1" % token),
+                         'admin\tadmin', 'web app deletion by a moderator logged in the audit journal')
 
     def test_create_validation(self):
         r = call('create_issue.php', form={'scope': '99_testville'})
@@ -1432,8 +1441,11 @@ class T15PasswordLinks(unittest.TestCase):
                 'role_login': 't15staff', 'role_password': '', 'role_key': ''}
         page = admin('index.php?page=accounts', form)
         self.assertIn('Un mot de passe est obligatoire', page, 'login without password nor link refused')
-        page = admin('index.php?page=accounts', dict(form, role_name='moderator', password_link_new='1'))
-        self.assertIn('ne sert qu&#039;aux comptes admin et citystaff', page.replace("'", '&#039;'), 'no link for a moderator')
+        # The password-link checkbox (like login / password) only applies to admin & citystaff:
+        # for a moderator it is ignored, the account is created without a link and without error.
+        page = admin('index.php?page=accounts', dict(form, role_name='moderator', role_login='', password_link_new='1'))
+        self.assertIn('(moderator) ajouté', page, 'moderator created, password-link checkbox ignored')
+        self.assertNotIn('password.php?token=', page, 'no password link created for a moderator')
         page = admin('index.php?page=accounts', dict(form, password_link_new='1'))
         self.assertIn('ajouté', page)
         links = re.findall(r'/admin/password\.php\?token=([a-f0-9]{64})', page)

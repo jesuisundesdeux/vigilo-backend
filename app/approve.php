@@ -37,11 +37,13 @@ if (isset($_GET['key'])) {
     $key = NULL;
 }
 
-$status = 0;
-$token  = mysqli_real_escape_string($db, $token);
+$status    = 0;
+$token_raw = $token;
+$token     = mysqli_real_escape_string($db, $token);
 
 /* Only admin and moderators can approve an observation */
-if (getrole($key, $acls) != "admin" && getrole($key, $acls) != "moderator") {
+$role = getrole($key, $acls);
+if ($role != "admin" && $role != "moderator") {
     jsonError($error_prefix, "Unauthorized access.", "ACCESSDENIED", 403);
 }
 
@@ -59,6 +61,9 @@ if (mysqli_num_rows($checktoken_query) != 1) {
 /* Set the observation to approved */
 $approved_before = webhook_approval_state($db, $token);
 $query = mysqli_query($db, "UPDATE obs_list set obs_approved=" . $approved . " WHERE obs_token='" . $token . "'");
+
+/* Journal (#75): moderation done from the web app (by key, no admin session) */
+audit_log('observation_approve', $token_raw, array('approved' => $approved, 'via' => 'api'), role_login_for_key($db, $key), $role);
 
 /* Now remove the cache for this observation to remove blurring or add */
 delete_token_cache($token);
