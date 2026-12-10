@@ -261,18 +261,15 @@ $obsid = $update ? $update_obsid : intval(mysqli_insert_id($db));
 $active_usertypes = usertype_active_ids($db);
 $chosen_usertypes = Null; # null = leave the observation's types unchanged
 if ($usertypes_post === Null) {
-    # Field not sent: a new observation gets a default type (API compatibility with legacy
-    # clients); an update keeps the existing types.
+    # Field not sent (legacy client, API compatibility): a new observation gets the configured
+    # default type only when the admin set one (vigilo_usertype_default); otherwise it is left
+    # without a type (admins can assign one later, in bulk). An update keeps the existing types.
     if (!$update && count($active_usertypes) > 0) {
-        $default_ut    = 0;
         $default_query = mysqli_query($db, "SELECT config_value FROM obs_config WHERE config_param='vigilo_usertype_default' LIMIT 1");
         $default_row   = $default_query ? mysqli_fetch_array($default_query) : null;
         if ($default_row && is_numeric($default_row['config_value']) && in_array(intval($default_row['config_value']), $active_usertypes, true)) {
-            $default_ut = intval($default_row['config_value']);
-        } else {
-            $default_ut = $active_usertypes[0];
+            $chosen_usertypes = array(intval($default_row['config_value']));
         }
-        $chosen_usertypes = array($default_ut);
     }
 } else {
     # Field sent: keep only active ids

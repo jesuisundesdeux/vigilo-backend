@@ -324,8 +324,8 @@ foreach (getCategoriesList() as $category) {
         $enddate_categories[$cid] = array(
             'name'  => (string) $category['catname'],
             'color' => category_color(isset($category['catcolor']) ? $category['catcolor'] : ''),
-            'mode'  => isset($local[$cid]) && in_array($local[$cid]['cat_enddate_mode'], array('obs', 'pub'), true) ? $local[$cid]['cat_enddate_mode'] : 'none',
-            'days'  => isset($local[$cid]) ? intval($local[$cid]['cat_enddate_days']) : 0,
+            'mode'  => (isset($local[$cid]['cat_enddate_mode']) && in_array($local[$cid]['cat_enddate_mode'], array('obs', 'pub'), true)) ? $local[$cid]['cat_enddate_mode'] : 'none',
+            'days'  => isset($local[$cid]['cat_enddate_days']) ? intval($local[$cid]['cat_enddate_days']) : 0,
         );
     }
 }

@@ -355,10 +355,10 @@ class GetIssues
     FROM obs_list
      LEFT JOIN obs_cities ON obs_list.obs_city = obs_cities.city_id
      LEFT JOIN (
-       SELECT obs_id, GROUP_CONCAT(ut_id ORDER BY ut_id) uts
+       SELECT obs_id ut_obs_id, GROUP_CONCAT(ut_id ORDER BY ut_id) uts
        FROM obs_observation_usertypes
        GROUP BY obs_id
-     ) obs_ut ON obs_list.obs_id = obs_ut.obs_id
+     ) obs_ut ON obs_list.obs_id = obs_ut.ut_obs_id
      LEFT JOIN (
        SELECT obs_resolutions_tokens.restok_observationid,
               MAX(" . resolution_rank_sql('obs_resolutions.resolution_status') . ") resolution_rank,

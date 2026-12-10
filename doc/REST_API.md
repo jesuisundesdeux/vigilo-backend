@@ -20,8 +20,9 @@ Authentification :
 | `GET get_version.php` | Version du backend | — |
 | `GET get_scope.php?scope=` | Informations d'un scope (carte, contact, villes) | — |
 | `GET get_categories.php` | Catégories de l'instance (depuis 0.0.23, voir [Catégories](#catégories)) | — |
+| `GET get_usertypes.php` | Types d'usager de l'instance (depuis 0.0.42, voir [Types d'usager](#types-dusager)) | — |
 | `GET get_banner.php` | Bannière (annonce) à afficher, ou `null` (depuis 0.0.38, voir [Bannière](#bannière-depuis-0038)) | — |
-| `GET get_issues.php` | Liste des observations (sans les archivées, sauf `archived=1`) ; filtres `scope`, `c` (catégories), `status`, `approved`, `token`, `tokenfilters`/`fdistance`, `lat`/`lon`/`radius`, `cityid`, `since`/`since_unit`, `count`, `t` ; formats `json`, `csv`, `geojson` | `key` admin/modérateur pour les non approuvées et les résolues masquées |
+| `GET get_issues.php` | Liste des observations (sans les archivées, sauf `archived=1`) ; filtres `scope`, `c` (catégories), `ut` (types d'usager), `status`, `approved`, `token`, `tokenfilters`/`fdistance`, `lat`/`lon`/`radius`, `cityid`, `since`/`since_unit`, `count`, `t` ; formats `json`, `csv`, `geojson` | `key` admin/modérateur pour les non approuvées et les résolues masquées |
 | `GET get_photo.php?token=` | Photo d'une observation (`type=resolution` pour une résolution) | approuvée, ou `key` admin/modérateur, ou lien signé `exp` + `sig` (0.0.26) |
 | `GET generate_panel.php?token=` | Ancien « panneau » : la photo, pixelisée tant qu'elle n'est pas approuvée ; largeur `s` (1024 max.) | `secretid` de l'auteur ou `key` admin/modérateur pour la version nette |
 | ~~`GET mosaic.php`~~ | Supprimée en 0.0.26 (404) : l'application web affiche elle-même les observations similaires | — |
@@ -133,6 +134,31 @@ JSON : Retourne la liste des [Catégories](#catégories) de l'instance (tableau)
 
 Sur une instance antérieure à 0.0.23, la route n'existe pas (404) : utiliser la liste nationale (voir
 [Catégories](#catégories)).
+
+___
+
+##### Récupération types d'usager
+
+###### Compatibilité
+
+Version backend >= 0.0.42
+
+######  Requête
+
+    GET /get_usertypes.php
+
+###### Arguments
+
+Aucun.
+
+###### Retour
+
+JSON : liste des types d'usager de l'instance (tableau), chacun avec `utid`, `utname`, `utname_en_US`,
+`utorder`, `utcustom` (1 pour un type propre à l'instance), `utdisable` (1 si désactivé). En-têtes
+`Cache-Control: public, max-age=300` et `Access-Control-Allow-Origin: *`.
+
+Sur une instance antérieure à 0.0.42, la route n'existe pas (404) : le client masque alors le champ
+« type d'usager » (pas de repli national, les types sont propres à chaque instance).
 
 ___
 
@@ -251,6 +277,7 @@ Version backend >= 0.0.1
 | ------------ | ---- | ----|------------ | ------------- | --------------|
 | URL | str | scope | | filtre selon scope (sans `scope`, ou avec `34_montpellier`, toutes les observations de l'instance) | >= 0.0.1 |
 | URL | str | c | | filtre selon catégorie ; plusieurs identifiants séparés par des virgules | >= 0.0.1 |
+| URL | str | ut | | filtre selon type d'usager ; plusieurs identifiants séparés par des virgules (observations portant au moins un de ces types) | >= 0.0.42 |
 | URL | int | t | | observations postérieures à ce timestamp Unix (secondes) | Changé en timestamp à partir de >= 0.0.5 |
 | URL | int | status |  | filtre selon statut de l'observation (voir [Status des observations](#status-des-observations)) | >= 0.0.1 |
 | URL | str | token |  | filtre selon token de l'observation | >= 0.0.1 |
@@ -287,7 +314,11 @@ Un paramètre invalide (`format` inconnu, valeur non numérique pour `count`, `s
 - `json` : tableau d'[observations](#observations-2).
 - `geojson` : `FeatureCollection` de points (`[lon, lat]`), propriétés `name` (token + commentaire), `description`
   (URL de l'image `generate_panel.php` entre `{{ }}` + explications), `token`, `address`, `comment`, `explanation`,
-  `time`, `group`, `categorie`, `approved`.
+  `time`, `group`, `categorie`, `approved`, `usertypes`, `end_estimated`.
+
+Depuis la 0.0.42, chaque observation porte `usertypes` (tableau d'identifiants de [types d'usager](#types-dusager),
+vide pour les observations créées avant le champ ; en CSV, ids séparés par `|`) et `end_estimated` (date de fin
+estimée, timestamp Unix en secondes, `0` = aucune). Ajout seulement, compatibilité préservée.
 - `csv` (`text/csv`) : une ligne d'en-tête (champs de la première observation) puis une ligne par observation ; les
   virgules des valeurs sont remplacées par `_` et les retours à la ligne par des espaces. Réponse vide s'il n'y a
   aucune observation.
@@ -473,9 +504,14 @@ Champs `POST` en formulaire (`application/x-www-form-urlencoded` ou `multipart/f
 | POST | str | scope | X | Identifiant du scope | >= 0.0.1 |
 | POST | int | cityid | | Identifiant de la ville (ignoré s'il est inconnu) | >= 0.0.13 |
 | POST | str | cityname | | Nom de la ville, si `cityid` est absent (rattaché à une ville connue du même nom ; depuis 0.0.36 sans tenir compte des accents ni de « St ») | >= 0.0.13 |
+| POST | str | usertypes | Si plusieurs types actifs | Identifiants de [types d'usager](#types-dusager) séparés par des virgules. Obligatoire quand l'instance a plusieurs types actifs ; attribué d'office quand un seul l'est. Les ids inconnus ou désactivés sont ignorés | >= 0.0.42 |
+| POST | int | end_estimated | | Date de fin estimée, timestamp Unix en ms (13 chiffres) ou en secondes, `0` pour aucune. Sans ce champ, le défaut de la catégorie s'applique (voir [Types d'usager](#types-dusager)) | >= 0.0.42 |
 
 En modification (clé admin/modérateur et `token` existant), tous les champs obligatoires sont renvoyés ; le scope et
 la version ne changent pas.
+
+Le champ `usertypes` est absent des applications antérieures à la 0.0.42 : l'observation est alors créée sans type
+(migrable ensuite en lot depuis l'admin), ou reçoit le type par défaut si l'instance en a configuré un.
 
 ###### Retour
 
@@ -494,6 +530,7 @@ Erreurs :
 | ---- | ---- | --- |
 | 400 | PARAMNOTDEFINED | Champ obligatoire absent |
 | 400 | PARAMEMPTY | Champ obligatoire vide (sauf `scope`) |
+| 400 | USERTYPEREQUIRED | Aucun type d'usager fourni alors que l'instance en a plusieurs actifs (>= 0.0.42) |
 | 400 | UNKNOWSCOPE | Scope inconnu |
 | 403 | COORDINATESNOTALLOWED | Coordonnées hors du rectangle du scope |
 | 429 | RATELIMITED | Trop de créations depuis cette IP (>= 0.0.22, voir [Limitation des créations](#limitation-des-créations-depuis-0022)) |
@@ -602,6 +639,27 @@ Une application qui reçoit une erreur sur cette adresse (instance antérieure �
 | bool | catdisable | Catégorie à ne plus proposer (facultatif, absent sinon) | |
 | bool | catcustom | Catégorie propre à l'instance (facultatif, absent sinon) | >= 0.0.23 |
 
+Depuis la 0.0.42, une catégorie peut aussi définir un **défaut de date de fin estimée** appliqué aux observations
+créées sans date explicite : mode *aucune*, *délai depuis la date d'observation* ou *délai depuis la date de
+publication* (voir `end_estimated` des [Observations](#observations-2)). Réglé dans l'admin ; non exposé par
+`get_categories.php`.
+
+### Types d'usager
+
+Profil de déplacement concerné par une observation (piéton, cycliste, PMR, VÉLI…). Propres à chaque instance (pas de
+liste nationale), publiés depuis la 0.0.23 du client sur `GET /get_usertypes.php` (backend >= 0.0.42). Une observation
+peut en porter plusieurs. Une application qui reçoit une erreur sur cette adresse (instance antérieure à 0.0.42) masque
+le champ.
+
+| Type | Nom | Description | Compatibilité |
+| ---- | ----|------------ | ------------- |
+| int | utid | Identifiant unique du type d'usager | >= 0.0.42 |
+| str | utname | Nom affiché | >= 0.0.42 |
+| str | utname_en_US | Nom en anglais (facultatif) | >= 0.0.42 |
+| int | utorder | Ordre d'affichage | >= 0.0.42 |
+| bool | utcustom | Type propre à l'instance (1), sinon national (numéros propres à partir de 1000) | >= 0.0.42 |
+| bool | utdisable | Type désactivé par l'instance (1), à ne plus proposer | >= 0.0.42 |
+
 ### Observations
 
 Valeurs de la base renvoyées en chaînes, sauf `status`, `group` et `distance`.
@@ -620,6 +678,8 @@ Valeurs de la base renvoyées en chaînes, sauf `status`, `group` et `distance`.
 | str | categorie | Identifiant de catégorie de l'obseration | >= 0.0.1 |
 | str | approved | Etat d'approbation : 0 à modérer, 1 approuvée, 2 refusée | >= 0.0.1 |
 | str | cityname | Nom de la ville (absent si inconnu) | >= 0.0.13 |
+| array | usertypes | Identifiants de [types d'usager](#types-dusager) ; tableau vide pour une observation sans type (en CSV, ids séparés par `\|`) | >= 0.0.42 |
+| int | end_estimated | Date de fin estimée (timestamp Unix en secondes), `0` = aucune | >= 0.0.42 |
 | int | archived | 1 si l'observation est archivée, sinon 0 (uniquement avec `archived=1`) | >= 0.0.29 |
 | float | distance | Distance en mètres au point `lat`/`lon` (uniquement avec `lat`/`lon`/`radius`) | >= 0.0.1 |
 
