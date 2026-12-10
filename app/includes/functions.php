@@ -435,6 +435,87 @@ function getCategoriesList()
     return $list;
 }
 
+/*
+ * User types of an observation (#382), read from obs_usertypes. Same spirit as the categories:
+ * disabled types stay listed (existing observations keep their name). Format close to the
+ * categories one, read by the applications through get_usertypes.php.
+ */
+function getUsertypesList()
+{
+    global $db;
+    $list  = array();
+    $query = mysqli_query($db, "SELECT * FROM obs_usertypes ORDER BY ut_order, ut_id");
+    while ($query && ($row = mysqli_fetch_assoc($query))) {
+        $usertype = array(
+            'utid'     => intval($row['ut_id']),
+            'utname'   => (string) $row['ut_name'],
+            'utorder'  => intval($row['ut_order']),
+            'utcustom' => ((int) $row['ut_custom']) === 1,
+        );
+        if ((string) $row['ut_name_en'] !== '') {
+            $usertype['utname_en_US'] = (string) $row['ut_name_en'];
+        }
+        if ((int) $row['ut_disabled'] === 1) {
+            $usertype['utdisable'] = true;
+        }
+        $list[] = $usertype;
+    }
+    return $list;
+}
+
+/* Ids of the user types active for this instance (not disabled), ordered. */
+function usertype_active_ids($db)
+{
+    $ids   = array();
+    $query = mysqli_query($db, "SELECT ut_id FROM obs_usertypes WHERE ut_disabled = 0 ORDER BY ut_order, ut_id");
+    while ($query && ($row = mysqli_fetch_assoc($query))) {
+        $ids[] = intval($row['ut_id']);
+    }
+    return $ids;
+}
+
+/* User type ids of one observation (join table), ordered by the type order. */
+function usertypes_of_observation($db, $obsid)
+{
+    $ids   = array();
+    $query = mysqli_query($db, "SELECT ou.ut_id FROM obs_observation_usertypes ou
+                                LEFT JOIN obs_usertypes u ON u.ut_id = ou.ut_id
+                                WHERE ou.obs_id = " . intval($obsid) . " ORDER BY u.ut_order, ou.ut_id");
+    while ($query && ($row = mysqli_fetch_assoc($query))) {
+        $ids[] = intval($row['ut_id']);
+    }
+    return $ids;
+}
+
+/*
+ * Replace the user types of an observation by the given ids (kept only if active). Used by
+ * create_issue.php and the admin.
+ */
+function set_usertypes_of_observation($db, $obsid, $ids)
+{
+    $obsid  = intval($obsid);
+    $active = usertype_active_ids($db);
+    mysqli_query($db, "DELETE FROM obs_observation_usertypes WHERE obs_id = " . $obsid);
+    foreach (array_unique(array_map('intval', (array) $ids)) as $utid) {
+        if (in_array($utid, $active, true)) {
+            mysqli_query($db, "INSERT IGNORE INTO obs_observation_usertypes (obs_id, ut_id) VALUES (" . $obsid . ", " . intval($utid) . ")");
+        }
+    }
+}
+
+/*
+ * Per-category default for the estimated end date (#383): array('mode' => 'none'|'obs'|'pub',
+ * 'days' => int). A category without a row defaults to 'none'.
+ */
+function category_enddate_default($db, $catid)
+{
+    $query = mysqli_query($db, "SELECT cat_enddate_mode, cat_enddate_days FROM obs_categories WHERE cat_id = " . intval($catid) . " LIMIT 1");
+    $row   = $query ? mysqli_fetch_assoc($query) : null;
+    $mode  = ($row && in_array($row['cat_enddate_mode'], array('obs', 'pub'), true)) ? $row['cat_enddate_mode'] : 'none';
+    $days  = ($row && is_numeric($row['cat_enddate_days'])) ? max(0, intval($row['cat_enddate_days'])) : 0;
+    return array('mode' => $mode, 'days' => $days);
+}
+
 /* Is the shared configuration another one than vigilo-conf (VIGILO_CONF_URL)? */
 function vigilo_conf_is_custom()
 {

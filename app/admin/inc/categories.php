@@ -167,6 +167,39 @@ if (isset($_POST['category_save'])) {
     }
 }
 
+/* Per-category default for the estimated end date (#383) */
+if (isset($_POST['category_enddate_save'])) {
+    $catid = isset($_POST['cat_id']) ? intval($_POST['cat_id']) : 0;
+    $mode  = (isset($_POST['enddate_mode']) && in_array($_POST['enddate_mode'], array('none', 'obs', 'pub'), true)) ? $_POST['enddate_mode'] : 'none';
+    $days  = isset($_POST['enddate_days']) && is_numeric($_POST['enddate_days']) ? max(0, min(36500, intval($_POST['enddate_days']))) : 0;
+    if ($mode === 'none') {
+        $days = 0;
+    }
+    $all_categories = array();
+    foreach (getCategoriesList() as $category) {
+        if (isset($category['catid'])) {
+            $all_categories[intval($category['catid'])] = (string) $category['catname'];
+        }
+    }
+    if (!isset($all_categories[$catid])) {
+        $messages[] = array('warning', 'Catégorie <strong>#' . $catid . '</strong> introuvable.');
+    } elseif ($mode !== 'none' && $days <= 0) {
+        $messages[] = array('danger', 'Indiquer un délai (en jours) supérieur à 0.');
+    } else {
+        // Upsert the override row (national categories have no row until configured here)
+        mysqli_query($db, "INSERT INTO obs_categories (cat_id, cat_custom, cat_disabled, cat_enddate_mode, cat_enddate_days)
+                           VALUES (" . $catid . ", 0, 0, '" . mysqli_real_escape_string($db, $mode) . "', " . $days . ")
+                           ON DUPLICATE KEY UPDATE cat_enddate_mode = '" . mysqli_real_escape_string($db, $mode) . "', cat_enddate_days = " . $days);
+        audit_log('category_enddate', 'category:' . $catid, array('mode' => $mode, 'days' => $days));
+        $messages[] = array('success', 'Date de fin par défaut de <strong>' . h($all_categories[$catid]) . '</strong> enregistrée.');
+    }
+    $local = array();
+    $query = mysqli_query($db, "SELECT * FROM obs_categories ORDER BY cat_id");
+    while ($query && ($row = mysqli_fetch_assoc($query))) {
+        $local[intval($row['cat_id'])] = $row;
+    }
+}
+
 foreach ($messages as $message) {
     // Messages are built above from escaped / integer values only
     echo '<div class="alert alert-' . h($message[0]) . '" role="alert">' . $message[1] . '</div>';
@@ -269,6 +302,109 @@ $custom = array_filter($local, function ($row) { return (bool) $row['cat_custom'
     <a href="https://github.com/jesuisundesdeux/vigilo-conf/blob/main/main/categorielist.json" target="_blank" rel="noopener noreferrer">vigilo-conf</a>.
   </div>
 </div>
+
+<?php
+/* Human label for an estimated-end-date default */
+if (!function_exists('enddate_label')) {
+    function enddate_label($mode, $days)
+    {
+        if ($mode === 'obs') {
+            return 'Date d\'observation + ' . intval($days) . ' jour(s)';
+        }
+        if ($mode === 'pub') {
+            return 'Date de publication + ' . intval($days) . ' jour(s)';
+        }
+        return 'Aucune';
+    }
+}
+$enddate_categories = array();
+foreach (getCategoriesList() as $category) {
+    if (isset($category['catid']) && empty($category['catdisable'])) {
+        $cid = intval($category['catid']);
+        $enddate_categories[$cid] = array(
+            'name'  => (string) $category['catname'],
+            'color' => category_color(isset($category['catcolor']) ? $category['catcolor'] : ''),
+            'mode'  => isset($local[$cid]) && in_array($local[$cid]['cat_enddate_mode'], array('obs', 'pub'), true) ? $local[$cid]['cat_enddate_mode'] : 'none',
+            'days'  => isset($local[$cid]) ? intval($local[$cid]['cat_enddate_days']) : 0,
+        );
+    }
+}
+?>
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold"><i class="bi bi-calendar-check"></i> Date de fin estimée par défaut</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle table-admin table-stack-md mb-0">
+      <thead><tr><th scope="col">Catégorie</th><th scope="col">Date de fin par défaut</th><th scope="col"></th></tr></thead>
+      <tbody>
+      <?php foreach ($enddate_categories as $cid => $cat) {
+          $fill = array('cat_id' => $cid, 'enddate_mode' => $cat['mode'], 'enddate_days' => $cat['days']); ?>
+        <tr>
+          <td><span class="d-inline-block rounded-circle me-2 align-middle" style="width: .8rem; height: .8rem; background: <?= h($cat['color']) ?>;"></span><?= h($cat['name']) ?></td>
+          <td><?= $cat['mode'] === 'none' ? '<span class="text-body-secondary">Aucune</span>' : h(enddate_label($cat['mode'], $cat['days'])) ?></td>
+          <td class="text-end text-nowrap">
+            <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#categoryEnddateModal"
+                    data-title="Date de fin par défaut — <?= h($cat['name']) ?>" data-fill="<?= h(json_encode($fill)) ?>"><i class="bi bi-pencil"></i><span class="d-none d-lg-inline"> Modifier</span></button>
+          </td>
+        </tr>
+      <?php } ?>
+      </tbody>
+    </table>
+  </div>
+  <div class="card-body small text-body-secondary">
+    Quand une observation est créée sans date de fin, cette valeur par défaut s'applique selon sa catégorie : aucune, un
+    délai à partir de la date d'observation, ou à partir de la date de publication (appliqué à l'approbation). L'administrateur
+    peut toujours saisir ou corriger la date d'une observation.
+  </div>
+</div>
+
+<div class="modal fade" id="categoryEnddateModal" tabindex="-1" aria-labelledby="categoryEnddateModalTitle" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="POST" action="<?= h($self_url) ?>">
+      <?= csrf_field() ?>
+      <input type="hidden" name="category_enddate_save" value="1" />
+      <input type="hidden" name="cat_id" value="0" />
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="categoryEnddateModalTitle">Date de fin par défaut</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="enddate_mode">Mode</label>
+          <select class="form-select" id="enddate_mode" name="enddate_mode">
+            <option value="none">Aucune date par défaut</option>
+            <option value="obs">Délai après la date d'observation</option>
+            <option value="pub">Délai après la date de publication</option>
+          </select>
+        </div>
+        <div class="mb-3" data-enddate-days>
+          <label class="form-label" for="enddate_days">Délai (jours)</label>
+          <input class="form-control" type="number" min="0" max="36500" id="enddate_days" name="enddate_days" value="0" />
+          <div class="form-text">Exemple : 180 pour environ 6 mois.</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Enregistrer</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+  (function () {
+    var form = document.querySelector('#categoryEnddateModal form');
+    if (!form) { return; }
+    var mode = form.querySelector('[name="enddate_mode"]');
+    var days = form.querySelector('[data-enddate-days]');
+    function sync() {
+      var show = mode.value !== 'none';
+      days.hidden = !show;
+      days.querySelectorAll('input').forEach(function (el) { el.disabled = !show; });
+    }
+    mode.addEventListener('change', sync);
+    form.addEventListener('vigilo:filled', sync);
+    sync();
+  })();
+</script>
 
 <div class="modal fade" id="categoryModal" tabindex="-1" aria-labelledby="categoryModalTitle" aria-hidden="true">
   <div class="modal-dialog">

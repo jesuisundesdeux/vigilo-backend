@@ -76,6 +76,7 @@ $menu = array("dashboard" => array("icon" => "speedometer2", "name" => "Accueil"
         "accounts" => array("icon" => "people", "name" => "Comptes", "access" => array('admin')),
         "scopes" => array("icon" => "compass", "name" => "Scopes", "access" => array('admin')),
         "categories" => array("icon" => "tags", "name" => "Catégories", "access" => array('admin')),
+        "usertypes" => array("icon" => "person-walking", "name" => "Types d'usager", "access" => array('admin')),
         "settings" => array("icon" => "gear", "name" => "Configuration", "access" => array('admin')),
         "banner" => array("icon" => "info-circle", "name" => "Bannière", "access" => array('admin')),
         "webhooks" => array("icon" => "broadcast", "name" => "Webhooks", "access" => array('admin')),
