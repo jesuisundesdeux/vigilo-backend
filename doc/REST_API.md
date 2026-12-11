@@ -154,8 +154,10 @@ Aucun.
 ###### Retour
 
 JSON : liste des types d'usager de l'instance (tableau), chacun avec `utid`, `utname`, `utname_en_US`,
-`utorder`, `utcustom` (1 pour un type propre à l'instance), `utdisable` (1 si désactivé). En-têtes
-`Cache-Control: public, max-age=300` et `Access-Control-Allow-Origin: *`.
+`utorder`, `utcustom` (1 pour un type propre à l'instance), `utdisable` (1 si désactivé) et, depuis la
+0.0.43, `utdefault` (`true`, présent uniquement sur le type par défaut configuré, et seulement s'il est
+actif : le client le pré-coche à la création). En-têtes `Cache-Control: public, max-age=300` et
+`Access-Control-Allow-Origin: *`.
 
 Sur une instance antérieure à 0.0.42, la route n'existe pas (404) : le client masque alors le champ
 « type d'usager » (pas de repli national, les types sont propres à chaque instance).
@@ -638,11 +640,15 @@ Une application qui reçoit une erreur sur cette adresse (instance antérieure �
 | bool | catresolvable | Les citoyens peuvent déclarer l'observation résolue | |
 | bool | catdisable | Catégorie à ne plus proposer (facultatif, absent sinon) | |
 | bool | catcustom | Catégorie propre à l'instance (facultatif, absent sinon) | >= 0.0.23 |
+| str | catenddatemode | Défaut de date de fin estimée : `obs` ou `pub` (facultatif, absent si aucune) | >= 0.0.43 |
+| int | catenddatedays | Délai en jours du défaut de date de fin (présent avec `catenddatemode`) | >= 0.0.43 |
 
-Depuis la 0.0.42, une catégorie peut aussi définir un **défaut de date de fin estimée** appliqué aux observations
+Depuis la 0.0.42, une catégorie peut définir un **défaut de date de fin estimée** appliqué aux observations
 créées sans date explicite : mode *aucune*, *délai depuis la date d'observation* ou *délai depuis la date de
-publication* (voir `end_estimated` des [Observations](#observations-2)). Réglé dans l'admin ; non exposé par
-`get_categories.php`.
+publication* (voir `end_estimated` des [Observations](#observations-2)). Réglé dans l'admin (page « Catégories »,
+bouton sur chaque ligne). Depuis la 0.0.43, quand un défaut est configuré, il est exposé par `get_categories.php`
+via `catenddatemode` / `catenddatedays` (le client pré-remplit et affiche / masque le champ « date de fin » de
+l'éditeur) ; les catégories sans défaut ne portent pas ces champs.
 
 ### Types d'usager
 
@@ -659,6 +665,7 @@ le champ.
 | int | utorder | Ordre d'affichage | >= 0.0.42 |
 | bool | utcustom | Type propre à l'instance (1), sinon national (numéros propres à partir de 1000) | >= 0.0.42 |
 | bool | utdisable | Type désactivé par l'instance (1), à ne plus proposer | >= 0.0.42 |
+| bool | utdefault | Présent (`true`) sur le type par défaut configuré, s'il est actif (le client le pré-coche) | >= 0.0.43 |
 
 ### Observations
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.43
+
+### Type d'usager et date de fin dans l'éditeur web (#382, #383)
+- **`get_usertypes.php`** expose désormais un indicateur **`utdefault`** sur le type d'usager configuré par défaut
+  (page « Types d'usager » de l'admin), quand il est actif. L'application web s'en sert pour **pré-cocher** ce type à
+  la création d'une observation.
+- **`get_categories.php`** expose, par catégorie ayant une date de fin estimée par défaut, les champs
+  **`catenddatemode`** (`obs` ou `pub`) et **`catenddatedays`** (délai en jours). Ajout seulement : les catégories sans
+  date par défaut ne portent pas ces champs. L'application web s'en sert pour pré-remplir et afficher ou masquer le
+  champ « date de fin » de l'éditeur.
+- **Admin, page « Catégories »** : le réglage de la date de fin estimée par défaut passe par un bouton **sur chaque
+  ligne de catégorie** (la section dédiée est supprimée). Comportement et stockage inchangés.
+
 ## 0.0.42
 
 ### Type d'usager des observations (#382)

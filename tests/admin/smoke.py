@@ -445,6 +445,7 @@ def main():
     # Default end date per category (#383): save a mode + delay on a national category, reject a zero delay
     status, _, page = admin.request('index.php?page=categories')
     check('id="categoryEnddateModal"' in page and 'name="enddate_mode"' in page, 'category end-date default window')
+    check(page.count('data-bs-target="#categoryEnddateModal"') >= 1, 'category end-date button on the rows')
     status, _, page = admin.request('index.php?page=categories', {'csrf_token': admin.token(page), 'category_enddate_save': '1',
                                                                    'cat_id': '2', 'enddate_mode': 'obs', 'enddate_days': '180'})
     clean('category end-date save', status, page)

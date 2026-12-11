@@ -1027,6 +1027,20 @@ class T11Categories(unittest.TestCase):
         r = create(categorie='1000')
         self.assertEqual(r.status, 200, 'observation in a category of the instance')
 
+    def test_enddate_fields(self):
+        # Per-category estimated end-date default (#383), exposed by get_categories since 0.0.43.
+        # Additive: fields present only when a mode is configured (obs/pub), absent otherwise.
+        sql("INSERT INTO obs_categories (cat_id, cat_custom, cat_disabled, cat_enddate_mode, cat_enddate_days) "
+            "VALUES (2, 0, 0, 'obs', 180)")
+        sql("INSERT INTO obs_categories (cat_id, cat_custom, cat_disabled, cat_name, cat_color, cat_resolvable, cat_enddate_mode, cat_enddate_days) "
+            "VALUES (1000, 1, 0, 'Trottinette mal garée', '#e67e22', 1, 'pub', 30)")
+        cats = self.categories()
+        self.assertEqual(cats[2].get('catenddatemode'), 'obs')
+        self.assertEqual(cats[2].get('catenddatedays'), 180)
+        self.assertEqual(cats[1000].get('catenddatemode'), 'pub')
+        self.assertEqual(cats[1000].get('catenddatedays'), 30)
+        self.assertNotIn('catenddatemode', cats[5], 'no default configured: field absent')
+
 
 class T12WebhookCategories(unittest.TestCase):
     """Correspondence of the categories of a webhook: {{categorie_code}}, only the mapped categories."""
@@ -1628,6 +1642,18 @@ class T18UserTypes(unittest.TestCase):
         self.assertEqual(types[1]['utname_en_US'], 'Pedestrian')
         self.assertFalse(types[1].get('utdisable', False))
         self.assertEqual(sorted(types), [1, 2, 3, 4])
+        for t in types.values():
+            self.assertNotIn('utdefault', t, 'no default configured: flag absent')
+
+    def test_get_usertypes_default_flag(self):
+        # Configured default (#382) exposed since 0.0.43 so the web app pre-checks it; only on an active type.
+        set_config('vigilo_usertype_default', '2')
+        types = {t['utid']: t for t in call('get_usertypes.php').json()}
+        self.assertTrue(types[2].get('utdefault'), 'configured default flagged')
+        self.assertNotIn('utdefault', types[1], 'other types not flagged')
+        sql("UPDATE obs_usertypes SET ut_disabled = 1 WHERE ut_id = 2")
+        types = {t['utid']: t for t in call('get_usertypes.php').json()}
+        self.assertNotIn('utdefault', types[2], 'disabled default is not flagged')
 
     def test_create_with_usertypes(self):
         token = create(usertypes='1,3').json()['token']
