@@ -141,6 +141,18 @@ if (isset($_POST['usertypes'])) {
     $usertypes_post = Null;
 }
 
+# User subtypes (#382, since 0.0.43): comma-separated ids. null = field not sent
+if (isset($_POST['usersubtypes'])) {
+    $usersubtypes_post = array();
+    foreach (explode(',', (string) $_POST['usersubtypes']) as $st_item) {
+        if (is_numeric(trim($st_item))) {
+            $usersubtypes_post[] = intval(trim($st_item));
+        }
+    }
+} else {
+    $usersubtypes_post = Null;
+}
+
 # Estimated end date (#383): unix timestamp (0 clears it). null = field not sent
 if (isset($_POST['end_estimated']) && is_numeric($_POST['end_estimated'])) {
     $end_estimated_post = intval($_POST['end_estimated']);
@@ -258,33 +270,55 @@ if ($mysqlerror = mysqli_error($db)) {
 $obsid = $update ? $update_obsid : intval(mysqli_insert_id($db));
 
 # User types (#382)
-$active_usertypes = usertype_active_ids($db);
+$active_usertypes  = usertype_active_ids($db);
+# Types allowed by the category (#382, since 0.0.43): empty = all allowed
+$allowed_usertypes = category_allowed_usertypes($db, intval($categorie));
+$allowed_active    = empty($allowed_usertypes)
+    ? $active_usertypes
+    : array_values(array_intersect($active_usertypes, $allowed_usertypes));
 $chosen_usertypes = Null; # null = leave the observation's types unchanged
 if ($usertypes_post === Null) {
     # Field not sent (legacy client, API compatibility): a new observation gets the configured
-    # default type only when the admin set one (vigilo_usertype_default); otherwise it is left
-    # without a type (admins can assign one later, in bulk). An update keeps the existing types.
-    if (!$update && count($active_usertypes) > 0) {
+    # default type only when the admin set one (vigilo_usertype_default) and it is allowed by the
+    # category; otherwise it is left without a type (admins can assign one later, in bulk). An
+    # update keeps the existing types.
+    if (!$update && count($allowed_active) > 0) {
         $default_query = mysqli_query($db, "SELECT config_value FROM obs_config WHERE config_param='vigilo_usertype_default' LIMIT 1");
         $default_row   = $default_query ? mysqli_fetch_array($default_query) : null;
-        if ($default_row && is_numeric($default_row['config_value']) && in_array(intval($default_row['config_value']), $active_usertypes, true)) {
+        if ($default_row && is_numeric($default_row['config_value']) && in_array(intval($default_row['config_value']), $allowed_active, true)) {
             $chosen_usertypes = array(intval($default_row['config_value']));
         }
     }
 } else {
-    # Field sent: keep only active ids
+    # Field sent: keep only active ids, and reject a type not allowed by the category
     $chosen_usertypes = array_values(array_intersect($usertypes_post, $active_usertypes));
+    foreach ($chosen_usertypes as $ut_sent) {
+        if (!empty($allowed_usertypes) && !in_array($ut_sent, $allowed_usertypes, true)) {
+            jsonError($error_prefix, "A user type is not allowed for this category", "USERTYPENOTALLOWED", 400);
+        }
+    }
     if (count($chosen_usertypes) === 0) {
-        if (count($active_usertypes) > 1) {
+        if (count($allowed_active) > 1) {
             jsonError($error_prefix, "A user type is required", "USERTYPEREQUIRED", 400);
-        } elseif (count($active_usertypes) === 1) {
-            # Single active type: assigned automatically (the field is hidden in the app)
-            $chosen_usertypes = $active_usertypes;
+        } elseif (count($allowed_active) === 1) {
+            # Single allowed active type: assigned automatically (the field is hidden in the app)
+            $chosen_usertypes = $allowed_active;
         }
     }
 }
 if ($chosen_usertypes !== Null && $obsid > 0) {
     set_usertypes_of_observation($db, $obsid, $chosen_usertypes);
+    # Subtypes (#382, since 0.0.43): kept only if active and their parent type is chosen. Reject an
+    # explicitly-sent subtype whose parent type is not among the chosen types.
+    if ($usersubtypes_post !== Null) {
+        $submap = usersubtype_active_map($db); # stid => utid (active)
+        foreach ($usersubtypes_post as $st_sent) {
+            if (isset($submap[$st_sent]) && !in_array($submap[$st_sent], $chosen_usertypes, true)) {
+                jsonError($error_prefix, "A user subtype does not match the chosen user types", "USERSUBTYPENOTALLOWED", 400);
+            }
+        }
+        set_usersubtypes_of_observation($db, $obsid, $usersubtypes_post, $chosen_usertypes);
+    }
 }
 
 # Estimated end date (#383)

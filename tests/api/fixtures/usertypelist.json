@@ -1,0 +1,39 @@
+[
+   {
+      "utid": 1,
+      "utname": "Piéton",
+      "utname_en_US": "Pedestrian",
+      "utsubtypes": [
+         {
+            "stid": 101,
+            "stname": "En fauteuil roulant",
+            "stname_en_US": "Wheelchair user"
+         },
+         {
+            "stid": 102,
+            "stname": "Aveugle ou malvoyant",
+            "stname_en_US": "Blind or visually impaired"
+         },
+         {
+            "stid": 103,
+            "stname": "Avec une poussette",
+            "stname_en_US": "With a stroller"
+         },
+         {
+            "stid": 104,
+            "stname": "Personne âgée",
+            "stname_en_US": "Elderly person"
+         }
+      ]
+   },
+   {
+      "utid": 2,
+      "utname": "Cycliste",
+      "utname_en_US": "Cyclist"
+   },
+   {
+      "utid": 4,
+      "utname": "VÉLI",
+      "utname_en_US": "LEV"
+   }
+]

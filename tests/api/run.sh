@@ -42,6 +42,8 @@ done
 cp "$REPO/tests/api/fixtures/photo.jpg" "$WORK/app/images/resolutions/R_RES00001.jpg"
 # National categories (vigilo-conf) without network access: the cache of the backend
 cp "$REPO/tests/api/fixtures/categorielist.json" "$WORK/app/caches/remote_categories.json"
+# National user types (vigilo-conf, since 0.0.43), same offline cache
+cp "$REPO/tests/api/fixtures/usertypelist.json" "$WORK/app/caches/remote_usertypes.json"
 chmod -R a+rwX "$WORK/app"
 
 EXTRA=()

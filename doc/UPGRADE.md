@@ -115,14 +115,16 @@ Une mise à jour qui saute plusieurs versions cumule leurs actions.
 
 #### Vers 0.0.42 et suivantes (facultatif)
 
-La migration ajoute, sans aucune action requise, le champ **type d'usager** (page admin « Types d'usager »,
-pré-remplie avec Piéton, Cycliste, PMR, VÉLI — tous actifs) et la **date de fin estimée** des observations. Selon
-l'usage de l'instance :
+La migration ajoute, sans aucune action requise, le champ **type d'usager** (page admin « Types d'usager ») et la
+**date de fin estimée** des observations. Depuis la **0.0.43**, la liste des types d'usager (avec leurs **sous-types**)
+est **nationale** (partagée via vigilo-conf, comme les catégories). Selon l'usage de l'instance :
 
-- **Types d'usager** : désactivez ceux qui ne vous concernent pas (gardez-en au moins un), ajoutez les vôtres, et —
-  si des applications mobiles anciennes créent encore des observations — choisissez un **type par défaut** (elles
-  n'envoient pas encore le champ ; sinon ces observations restent sans type). Les observations existantes n'ont aucun
-  type : affectez-les en lot depuis la page Observations si besoin.
+- **Types d'usager** : la liste nationale est active par défaut ; **désactivez** les types ou sous-types qui ne vous
+  concernent pas (gardez au moins un type actif). Si des applications mobiles anciennes créent encore des observations,
+  choisissez un **type par défaut** (elles n'envoient pas le champ ; sinon ces observations restent sans type). Vous
+  pouvez aussi **restreindre les types d'usager par catégorie** (bouton « Types d'usager » sur une catégorie propre à
+  l'instance). Les types propres créés avec 0.0.42 restent listés et désactivables, mais ne peuvent plus être créés ni
+  renommés. Les observations existantes n'ont aucun type : affectez-les en lot depuis la page Observations si besoin.
 - **Dates de fin** : pour qu'une date de fin estimée soit proposée automatiquement, réglez un défaut par catégorie
   (page « Catégories » : délai depuis la date d'observation ou de publication).
 

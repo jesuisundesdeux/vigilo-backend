@@ -154,13 +154,19 @@ Aucun.
 ###### Retour
 
 JSON : liste des types d'usager de l'instance (tableau), chacun avec `utid`, `utname`, `utname_en_US`,
-`utorder`, `utcustom` (1 pour un type propre à l'instance), `utdisable` (1 si désactivé) et, depuis la
+`utorder`, `utcustom` (1 pour un type propre à l'instance, voir ci-dessous), `utdisable` (1 si désactivé) et, depuis la
 0.0.43, `utdefault` (`true`, présent uniquement sur le type par défaut configuré, et seulement s'il est
 actif : le client le pré-coche à la création). En-têtes `Cache-Control: public, max-age=300` et
 `Access-Control-Allow-Origin: *`.
 
-Sur une instance antérieure à 0.0.42, la route n'existe pas (404) : le client masque alors le champ
-« type d'usager » (pas de repli national, les types sont propres à chaque instance).
+Depuis la **0.0.43**, les types viennent de la configuration partagée (vigilo-conf, `usertypelist.json`) : `utcustom`
+vaut donc `false` pour les types nationaux (les types propres créés avec 0.0.42 restent listés avec `utcustom` à `true`,
+désactivables mais plus modifiables). Un type peut porter des **sous-types** dans **`utsubtypes`** (tableau), chacun
+avec `stid`, `stname`, `stname_en_US` et `stdisable` (`true` si l'instance l'a désactivé) ; un type sans sous-type n'a
+pas la clé `utsubtypes`.
+
+Sur une instance antérieure à 0.0.42, la route n'existe pas (404) : le client se replie alors sur la liste nationale de
+vigilo-conf (`usertypelist.json`) depuis la 0.0.43, ou masque le champ « type d'usager » sinon.
 
 ___
 
@@ -506,7 +512,8 @@ Champs `POST` en formulaire (`application/x-www-form-urlencoded` ou `multipart/f
 | POST | str | scope | X | Identifiant du scope | >= 0.0.1 |
 | POST | int | cityid | | Identifiant de la ville (ignoré s'il est inconnu) | >= 0.0.13 |
 | POST | str | cityname | | Nom de la ville, si `cityid` est absent (rattaché à une ville connue du même nom ; depuis 0.0.36 sans tenir compte des accents ni de « St ») | >= 0.0.13 |
-| POST | str | usertypes | Si plusieurs types actifs | Identifiants de [types d'usager](#types-dusager) séparés par des virgules. Obligatoire quand l'instance a plusieurs types actifs ; attribué d'office quand un seul l'est. Les ids inconnus ou désactivés sont ignorés | >= 0.0.42 |
+| POST | str | usertypes | Si plusieurs types actifs | Identifiants de [types d'usager](#types-dusager) séparés par des virgules. Obligatoire quand l'instance a plusieurs types actifs (compte tenu de la restriction de la catégorie) ; attribué d'office quand un seul l'est. Les ids inconnus ou désactivés sont ignorés ; un type interdit par la catégorie est refusé (`USERTYPENOTALLOWED`) | >= 0.0.42 |
+| POST | str | usersubtypes | | Identifiants de sous-types séparés par des virgules (depuis 0.0.43). Un sous-type n'est conservé que si son type parent est présent dans `usertypes` (sinon `USERSUBTYPENOTALLOWED`) ; les ids inconnus ou désactivés sont ignorés | >= 0.0.43 |
 | POST | int | end_estimated | | Date de fin estimée, timestamp Unix en ms (13 chiffres) ou en secondes, `0` pour aucune. Sans ce champ, le défaut de la catégorie s'applique (voir [Types d'usager](#types-dusager)) | >= 0.0.42 |
 
 En modification (clé admin/modérateur et `token` existant), tous les champs obligatoires sont renvoyés ; le scope et
@@ -533,6 +540,8 @@ Erreurs :
 | 400 | PARAMNOTDEFINED | Champ obligatoire absent |
 | 400 | PARAMEMPTY | Champ obligatoire vide (sauf `scope`) |
 | 400 | USERTYPEREQUIRED | Aucun type d'usager fourni alors que l'instance en a plusieurs actifs (>= 0.0.42) |
+| 400 | USERTYPENOTALLOWED | Type d'usager interdit par la catégorie de l'observation (>= 0.0.43) |
+| 400 | USERSUBTYPENOTALLOWED | Sous-type fourni sans son type parent dans `usertypes` (>= 0.0.43) |
 | 400 | UNKNOWSCOPE | Scope inconnu |
 | 403 | COORDINATESNOTALLOWED | Coordonnées hors du rectangle du scope |
 | 429 | RATELIMITED | Trop de créations depuis cette IP (>= 0.0.22, voir [Limitation des créations](#limitation-des-créations-depuis-0022)) |
@@ -642,6 +651,7 @@ Une application qui reçoit une erreur sur cette adresse (instance antérieure �
 | bool | catcustom | Catégorie propre à l'instance (facultatif, absent sinon) | >= 0.0.23 |
 | str | catenddatemode | Défaut de date de fin estimée : `obs` ou `pub` (facultatif, absent si aucune) | >= 0.0.43 |
 | int | catenddatedays | Délai en jours du défaut de date de fin (présent avec `catenddatemode`) | >= 0.0.43 |
+| array | catusertypes | Identifiants de [types d'usager](#types-dusager) concernés par la catégorie (facultatif ; absent ou vide = tous). Catégories nationales : issu de `catusertypes` de `categorielist.json` ; catégories propres à l'instance : réglé dans l'admin | >= 0.0.43 |
 
 Depuis la 0.0.42, une catégorie peut définir un **défaut de date de fin estimée** appliqué aux observations
 créées sans date explicite : mode *aucune*, *délai depuis la date d'observation* ou *délai depuis la date de
@@ -652,10 +662,15 @@ l'éditeur) ; les catégories sans défaut ne portent pas ces champs.
 
 ### Types d'usager
 
-Profil de déplacement concerné par une observation (piéton, cycliste, PMR, VÉLI…). Propres à chaque instance (pas de
-liste nationale), publiés depuis la 0.0.23 du client sur `GET /get_usertypes.php` (backend >= 0.0.42). Une observation
-peut en porter plusieurs. Une application qui reçoit une erreur sur cette adresse (instance antérieure à 0.0.42) masque
-le champ.
+Profil de déplacement concerné par une observation (piéton, cycliste, VÉLI…). Publiés sur `GET /get_usertypes.php`
+(backend >= 0.0.42) et consommés par le client depuis la 0.0.23. Une observation peut en porter plusieurs.
+
+Depuis la **0.0.43**, la liste de référence est **nationale** (configuration partagée vigilo-conf,
+`usertypelist.json`) : l'instance ne fait que désactiver / réactiver les types (et les sous-types), et conserve les
+types propres créés avec 0.0.42 (`utcustom = true`, numéros à partir de 1000), désactivables mais plus modifiables. Un
+type peut porter des **sous-types** (`utsubtypes`). Une catégorie peut restreindre les types qui la concernent (voir
+`catusertypes` des [Catégories](#catégories) ; vide = tous). Une application qui reçoit une erreur sur cette adresse
+(instance antérieure à 0.0.42) se replie sur la liste nationale (>= 0.0.43 côté client) ou masque le champ.
 
 | Type | Nom | Description | Compatibilité |
 | ---- | ----|------------ | ------------- |
@@ -663,9 +678,10 @@ le champ.
 | str | utname | Nom affiché | >= 0.0.42 |
 | str | utname_en_US | Nom en anglais (facultatif) | >= 0.0.42 |
 | int | utorder | Ordre d'affichage | >= 0.0.42 |
-| bool | utcustom | Type propre à l'instance (1), sinon national (numéros propres à partir de 1000) | >= 0.0.42 |
+| bool | utcustom | Type propre à l'instance (1), sinon national. Depuis 0.0.43 : national = `false` (les types propres, numéros à partir de 1000, restent listés) | >= 0.0.42 |
 | bool | utdisable | Type désactivé par l'instance (1), à ne plus proposer | >= 0.0.42 |
 | bool | utdefault | Présent (`true`) sur le type par défaut configuré, s'il est actif (le client le pré-coche) | >= 0.0.43 |
+| array | utsubtypes | Sous-types du type (absent si aucun) : objets `stid` (int), `stname` (str), `stname_en_US` (str, facultatif), `stdisable` (bool, `true` si désactivé par l'instance) | >= 0.0.43 |
 
 ### Observations
 
@@ -686,6 +702,7 @@ Valeurs de la base renvoyées en chaînes, sauf `status`, `group` et `distance`.
 | str | approved | Etat d'approbation : 0 à modérer, 1 approuvée, 2 refusée | >= 0.0.1 |
 | str | cityname | Nom de la ville (absent si inconnu) | >= 0.0.13 |
 | array | usertypes | Identifiants de [types d'usager](#types-dusager) ; tableau vide pour une observation sans type (en CSV, ids séparés par `\|`) | >= 0.0.42 |
+| array | usersubtypes | Identifiants de sous-types de [types d'usager](#types-dusager) ; tableau vide pour une observation sans sous-type (en CSV, ids séparés par `\|`) | >= 0.0.43 |
 | int | end_estimated | Date de fin estimée (timestamp Unix en secondes), `0` = aucune | >= 0.0.42 |
 | int | archived | 1 si l'observation est archivée, sinon 0 (uniquement avec `archived=1`) | >= 0.0.29 |
 | float | distance | Distance en mètres au point `lat`/`lon` (uniquement avec `lat`/`lon`/`radius`) | >= 0.0.1 |
