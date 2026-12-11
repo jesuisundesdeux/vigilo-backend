@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.0.42
+
+### Type d'usager des observations (#382)
+- **Nouveau champ « type d'usager »** sur les observations : le profil de déplacement concerné par le problème
+  (piéton, cycliste, PMR, VÉLI…). Une observation peut en porter **plusieurs** (choix multiple). Les types sont
+  pré-amorcés avec quatre valeurs nationales (migration `init-0.0.42.sql`, table `obs_usertypes`) et chaque instance
+  peut **ajouter / renommer / activer / désactiver / supprimer** les siens depuis la nouvelle page
+  **« Types d'usager »** de l'admin (accès administrateur), en gardant **toujours au moins un type actif**.
+- **API** : nouvelle route **`get_usertypes.php`** (liste des types de l'instance, lue par les applications, repli
+  possible côté client si l'instance n'est pas à jour). `get_issues.php` expose un champ **`usertypes`** (tableau
+  d'ids, vide pour les observations créées avant le champ) et accepte un **filtre `ut`** (ids séparés par des
+  virgules). `create_issue.php` accepte le paramètre **`usertypes`** : saisie obligatoire quand plusieurs types sont
+  actifs, attribution d'office quand un seul l'est. Les applications anciennes qui n'envoient pas le champ laissent
+  l'observation sans type (migrables ensuite en lot), ou reçoivent le **type par défaut** si l'instance en a configuré
+  un.
+- **Admin** : affectation **en lot** des types d'usager (y compris aux observations anciennes sans type) et édition
+  unitaire depuis la fiche d'une observation ; répartition par type d'usager dans les **rapports** et les
+  **statistiques**.
+
+### Date estimée de fin des observations (#383)
+- **Nouveau champ optionnel « date de fin estimée »** par observation (`obs_list.obs_end_estimated`, horodatage unix,
+  `0` = aucune), exposé par `get_issues.php` (champ **`end_estimated`**) et saisissable dans `create_issue.php`.
+- **Valeur par défaut configurable par catégorie** (admin, page « Catégories ») : *aucune*, *délai depuis la date
+  d'observation* ou *délai depuis la date de publication* (ex. +180 jours). Le mode « publication » est **matérialisé
+  au moment de l'approbation** (`approve.php`, approbation depuis l'admin). Affectation / recalcul **en lot** et
+  édition unitaire dans l'admin ; indicateur d'échéance (observations en retard) dans les rapports.
+
 ## 0.0.41
 
 ### Journal (administration)

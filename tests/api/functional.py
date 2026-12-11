@@ -1605,6 +1605,112 @@ class T17ApiStats(unittest.TestCase):
         self.assertEqual(self.count('get_photo.php'), before, 'get_photo.php is not counted')
 
 
+class T18UserTypes(unittest.TestCase):
+    """User types of an observation (#382): get_usertypes.php, create_issue, filter, defaults."""
+
+    def tearDown(self):
+        sql("DELETE FROM obs_observation_usertypes")
+        sql("UPDATE obs_usertypes SET ut_disabled = 0")
+        sql("DELETE FROM obs_config WHERE config_param = 'vigilo_usertype_default'")
+
+    def usertypes_of(self, token):
+        out = sql("SELECT GROUP_CONCAT(o.ut_id ORDER BY o.ut_id) FROM obs_observation_usertypes o "
+                  "JOIN obs_list l ON l.obs_id = o.obs_id WHERE l.obs_token = '%s'" % token)
+        out = out.splitlines()[-1] if out else ''
+        return [int(x) for x in out.split(',') if x not in ('', 'NULL')]
+
+    def test_get_usertypes(self):
+        r = call('get_usertypes.php')
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.header('Access-Control-Allow-Origin'), '*')
+        types = {t['utid']: t for t in r.json()}
+        self.assertEqual(types[1]['utname'], 'Piéton')
+        self.assertEqual(types[1]['utname_en_US'], 'Pedestrian')
+        self.assertFalse(types[1].get('utdisable', False))
+        self.assertEqual(sorted(types), [1, 2, 3, 4])
+
+    def test_create_with_usertypes(self):
+        token = create(usertypes='1,3').json()['token']
+        self.assertEqual(self.usertypes_of(token), [1, 3])
+
+    def test_create_ignores_disabled_or_unknown(self):
+        sql("UPDATE obs_usertypes SET ut_disabled = 1 WHERE ut_id = 3")
+        token = create(usertypes='1,3,999').json()['token']
+        self.assertEqual(self.usertypes_of(token), [1], 'disabled and unknown ids dropped')
+
+    def test_legacy_create_leaves_empty(self):
+        token = create().json()['token']
+        self.assertEqual(self.usertypes_of(token), [], 'no field sent and no default: left empty')
+
+    def test_legacy_create_uses_configured_default(self):
+        set_config('vigilo_usertype_default', '2')
+        token = create().json()['token']
+        self.assertEqual(self.usertypes_of(token), [2], 'configured default applied to legacy submissions')
+
+    def test_required_when_several_active(self):
+        r = create(usertypes='')
+        self.assertEqual(r.status, 400)
+        self.assertEqual(r.json()['error']['code'], 'USERTYPEREQUIRED')
+
+    def test_single_active_assigned_automatically(self):
+        sql("UPDATE obs_usertypes SET ut_disabled = 1 WHERE ut_id IN (2, 3, 4)")
+        token = create(usertypes='').json()['token']
+        self.assertEqual(self.usertypes_of(token), [1], 'the single active type is assigned even if the field is empty')
+
+    def test_filter_by_usertype(self):
+        obsid = sql("SELECT obs_id FROM obs_list WHERE obs_token = 'TOKA0001'").splitlines()[-1]
+        sql("INSERT INTO obs_observation_usertypes (obs_id, ut_id) VALUES (%s, 1)" % obsid)
+        self.assertIn('TOKA0001', issue_tokens({'ut': '1'}))
+        self.assertNotIn('TOKA0001', issue_tokens({'ut': '3'}), 'filtered out when it has no such type')
+
+    def test_usertypes_in_get_issues(self):
+        issue = [i for i in call('get_issues.php').json() if i['token'] == 'TOKA0001']
+        self.assertTrue(issue and 'usertypes' in issue[0] and 'end_estimated' in issue[0])
+
+
+class T19EndDate(unittest.TestCase):
+    """Estimated end date of an observation (#383): per-category default, explicit value, approval."""
+
+    def tearDown(self):
+        sql("DELETE FROM obs_categories")
+
+    def end_of(self, token):
+        return int(sql("SELECT obs_end_estimated FROM obs_list WHERE obs_token = '%s'" % token).splitlines()[-1])
+
+    def set_default(self, catid, mode, days):
+        sql("INSERT INTO obs_categories (cat_id, cat_custom, cat_disabled, cat_enddate_mode, cat_enddate_days) "
+            "VALUES (%d, 0, 0, '%s', %d) ON DUPLICATE KEY UPDATE cat_enddate_mode = VALUES(cat_enddate_mode), "
+            "cat_enddate_days = VALUES(cat_enddate_days)" % (catid, mode, days))
+
+    def test_no_default(self):
+        token = create(categorie='2', time='1700000000').json()['token']
+        self.assertEqual(self.end_of(token), 0)
+
+    def test_default_from_observation_date(self):
+        self.set_default(2, 'obs', 10)
+        token = create(categorie='2', time='1700000000').json()['token']
+        self.assertEqual(self.end_of(token), 1700000000 + 10 * 86400)
+
+    def test_explicit_value_wins(self):
+        self.set_default(2, 'obs', 10)
+        token = create(categorie='2', time='1700000000', end_estimated='1750000000').json()['token']
+        self.assertEqual(self.end_of(token), 1750000000)
+
+    def test_default_from_publication_materialized_at_approval(self):
+        self.set_default(2, 'pub', 5)
+        token = create(categorie='2', time='1700000000').json()['token']
+        self.assertEqual(self.end_of(token), 0, 'not set before publication')
+        r = call('approve.php', {'key': ADMIN, 'token': token, 'approved': '1'})
+        self.assertEqual(r.status, 200)
+        end = self.end_of(token)
+        self.assertGreater(end, int(time.time()) + 4 * 86400)
+        self.assertLess(end, int(time.time()) + 6 * 86400)
+
+    def test_end_estimated_in_get_issues(self):
+        issue = [i for i in call('get_issues.php').json() if i['token'] == 'TOKA0001']
+        self.assertTrue(issue and 'end_estimated' in issue[0])
+
+
 def main():
     global BASE
     parser = argparse.ArgumentParser()

@@ -51,6 +51,7 @@ if (isset($_POST['token']) AND !empty($_POST['token'])) {
             delete_token_cache($token);
             $result_token = mysqli_fetch_array($query_token);
             $secretid     = $result_token['obs_secretid'];
+            $update_obsid = intval($result_token['obs_id']);
             $update       = 1;
         }
     }
@@ -126,6 +127,31 @@ if (isset($_POST['version'])) {
     $version = (isset($_POST['version']) ? mysqli_real_escape_string($db, $_POST['version']) : 0);
 } else {
     $version = Null;
+}
+
+# User types (#382): comma-separated ids. null = field not sent (legacy client, kept compatible)
+if (isset($_POST['usertypes'])) {
+    $usertypes_post = array();
+    foreach (explode(',', (string) $_POST['usertypes']) as $ut_item) {
+        if (is_numeric(trim($ut_item))) {
+            $usertypes_post[] = intval(trim($ut_item));
+        }
+    }
+} else {
+    $usertypes_post = Null;
+}
+
+# Estimated end date (#383): unix timestamp (0 clears it). null = field not sent
+if (isset($_POST['end_estimated']) && is_numeric($_POST['end_estimated'])) {
+    $end_estimated_post = intval($_POST['end_estimated']);
+    if (strlen((string) $end_estimated_post) == 13) {
+        $end_estimated_post = (int) floor($end_estimated_post / 1000);
+    }
+    if ($end_estimated_post < 0) {
+        $end_estimated_post = 0;
+    }
+} else {
+    $end_estimated_post = Null;
 }
 
 # Check scope compliancy
@@ -226,6 +252,57 @@ if ($update) {
 
 if ($mysqlerror = mysqli_error($db)) {
     jsonError($error_prefix, "Could not insert field", "MYSQLERROR", 500);
+}
+
+# Resolve the observation id (new insert or admin update)
+$obsid = $update ? $update_obsid : intval(mysqli_insert_id($db));
+
+# User types (#382)
+$active_usertypes = usertype_active_ids($db);
+$chosen_usertypes = Null; # null = leave the observation's types unchanged
+if ($usertypes_post === Null) {
+    # Field not sent (legacy client, API compatibility): a new observation gets the configured
+    # default type only when the admin set one (vigilo_usertype_default); otherwise it is left
+    # without a type (admins can assign one later, in bulk). An update keeps the existing types.
+    if (!$update && count($active_usertypes) > 0) {
+        $default_query = mysqli_query($db, "SELECT config_value FROM obs_config WHERE config_param='vigilo_usertype_default' LIMIT 1");
+        $default_row   = $default_query ? mysqli_fetch_array($default_query) : null;
+        if ($default_row && is_numeric($default_row['config_value']) && in_array(intval($default_row['config_value']), $active_usertypes, true)) {
+            $chosen_usertypes = array(intval($default_row['config_value']));
+        }
+    }
+} else {
+    # Field sent: keep only active ids
+    $chosen_usertypes = array_values(array_intersect($usertypes_post, $active_usertypes));
+    if (count($chosen_usertypes) === 0) {
+        if (count($active_usertypes) > 1) {
+            jsonError($error_prefix, "A user type is required", "USERTYPEREQUIRED", 400);
+        } elseif (count($active_usertypes) === 1) {
+            # Single active type: assigned automatically (the field is hidden in the app)
+            $chosen_usertypes = $active_usertypes;
+        }
+    }
+}
+if ($chosen_usertypes !== Null && $obsid > 0) {
+    set_usertypes_of_observation($db, $obsid, $chosen_usertypes);
+}
+
+# Estimated end date (#383)
+$end_to_set = Null; # null = leave unchanged
+if ($end_estimated_post !== Null) {
+    $end_to_set = $end_estimated_post; # explicit value (0 clears it)
+} elseif (!$update) {
+    # New observation, no date sent: apply the category default
+    $enddate_default = category_enddate_default($db, intval($categorie));
+    if ($enddate_default['mode'] === 'obs' && $enddate_default['days'] > 0) {
+        $end_to_set = intval($time) + $enddate_default['days'] * 86400;
+    } else {
+        # 'pub' is materialized at approval, 'none' leaves it empty
+        $end_to_set = 0;
+    }
+}
+if ($end_to_set !== Null && $obsid > 0) {
+    mysqli_query($db, "UPDATE obs_list SET obs_end_estimated = " . intval($end_to_set) . " WHERE obs_id = " . intval($obsid));
 }
 
 # Return Token value

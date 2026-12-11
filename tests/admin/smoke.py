@@ -84,7 +84,7 @@ def main():
     check(url.endswith('index.php'), 'admin login redirects to the admin')
     clean('dashboard', status, page)
 
-    pages = ['dashboard', 'observations', 'resolutions', 'problems', 'cities', 'accounts', 'scopes', 'categories', 'settings', 'webhooks', 'audit', 'update']
+    pages = ['dashboard', 'observations', 'resolutions', 'problems', 'cities', 'accounts', 'scopes', 'categories', 'usertypes', 'settings', 'webhooks', 'audit', 'update']
     for name in pages:
         status, _, page = admin.request('index.php?page=' + name)
         clean('page ' + name, status, page)
@@ -415,6 +415,44 @@ def main():
     check('category_map[1000]' in page and '{{categorie_code}}' in page, 'category correspondence in the webhook form')
     check('name="webhook_categories[]"' in page and 'name="webhook_cities[]"' in page, 'category and city filters in the webhook form')
 
+    # User types (#382): page, national list, add a type of the instance, default type, minimum of one active
+    def ut_action(query):
+        _, _, page = admin.request('index.php?page=usertypes')
+        return admin.request('index.php?page=usertypes' + query + '&csrf_token=' + admin.token(page))
+    status, _, page = admin.request('index.php?page=usertypes')
+    clean('usertypes page', status, page)
+    check('Piéton' in page and 'Cycliste' in page and 'national</span>' in page, 'national user types listed')
+    check('id="usertypeModal"' in page and 'id="usertypeDeleteModal"' in page and 'name="ut_default"' in page, 'user type windows and default selector')
+    status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_save': '1', 'ut_id': '0',
+                                                                  'ut_name': 'Cavalier <b>x</b>', 'ut_name_en': 'Rider', 'ut_order': '5', 'ut_active': '1'})
+    clean('usertype add', status, page)
+    check('ajouté (n° 1000)' in page and 'Cavalier &lt;b&gt;x&lt;/b&gt;' in page, 'user type of the instance added')
+    status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_default_save': '1', 'ut_default': '1'})
+    check("Type d'usager par défaut" in page or "Type d&#039;usager par défaut" in page, 'default user type saved')
+    status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_default_save': '1', 'ut_default': '999999'})
+    check("Choisir un type d'usager actif" in page or "Choisir un type d&#039;usager actif" in page, 'default user type: an active type required')
+    # Minimum of one active type: disable all nationals, then disabling the last active one is refused
+    for utid in (1, 2, 3, 4):
+        ut_action('&action=disable&utid=%d' % utid)
+    status, _, page = ut_action('&action=disable&utid=1000')
+    check('au moins un' in page, 'last active user type can not be disabled')
+    for utid in (1, 2, 3, 4):
+        ut_action('&action=enable&utid=%d' % utid)
+    status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_delete': '1', 'ut_id': '1000'})
+    clean('usertype delete', status, page)
+    check('supprimé' in page, 'user type of the instance deleted')
+
+    # Default end date per category (#383): save a mode + delay on a national category, reject a zero delay
+    status, _, page = admin.request('index.php?page=categories')
+    check('id="categoryEnddateModal"' in page and 'name="enddate_mode"' in page, 'category end-date default window')
+    status, _, page = admin.request('index.php?page=categories', {'csrf_token': admin.token(page), 'category_enddate_save': '1',
+                                                                   'cat_id': '2', 'enddate_mode': 'obs', 'enddate_days': '180'})
+    clean('category end-date save', status, page)
+    check('Date de fin par défaut de' in page and 'enregistrée' in page, 'category end-date default saved')
+    status, _, page = admin.request('index.php?page=categories', {'csrf_token': admin.token(page), 'category_enddate_save': '1',
+                                                                   'cat_id': '2', 'enddate_mode': 'obs', 'enddate_days': '0'})
+    check('délai' in page and 'supérieur à 0' in page, 'end-date mode needs a positive delay')
+
     # Report for a local authority (page Rapports, report.php): document and slides, filters
     status, _, page = admin.request('index.php?page=reports')
     clean('reports page', status, page)
@@ -449,6 +487,25 @@ def main():
     check('Changer la catégorie : <strong>1</strong>' in page, 'bulk category change')
     status, _, page = bulk('index.php?page=observations&approved=1', 'category', [7], bulk_value_category='99999')
     check('Choisir une catégorie active' in page, 'bulk category change to an unknown category refused')
+    # Bulk user types (#382) and estimated end date (#383)
+    def obs_via_api(token):
+        with urllib.request.urlopen(args.base.rstrip('/') + '/get_issues.php?scope=99_testville', timeout=30) as r:
+            rows = json.loads(r.read().decode('utf-8'))
+        return {i['token']: i for i in rows}.get(token, {})
+    status, _, page = admin.request('index.php?page=observations&approved=1')
+    check('name="bulk_usertypes[]"' in page and 'name="bulk_enddate_action"' in page, 'bulk user-type and end-date forms')
+    status, _, page = bulk('index.php?page=observations&approved=1', 'usertypes', [1], **{'bulk_usertypes[]': ['1', '2']})
+    clean('bulk usertypes', status, page)
+    check('les types d&#039;usager : <strong>1</strong>' in page, 'bulk user types assigned')
+    check(obs_via_api('TOKA0001').get('usertypes') in ('1,2', [1, 2]), 'user types of TOKA0001 via get_issues')
+    status, _, page = bulk('index.php?page=observations&approved=1', 'enddate', [1], bulk_enddate_action='date', bulk_enddate_date='2030-06-01')
+    clean('bulk enddate', status, page)
+    check('Date de fin estimée : <strong>1</strong>' in page, 'bulk end date set')
+    check(int(obs_via_api('TOKA0001').get('end_estimated') or 0) > 0, 'end date of TOKA0001 via get_issues')
+    status, _, page = bulk('index.php?page=observations&approved=1', 'enddate', [1], bulk_enddate_action='date', bulk_enddate_date='not-a-date')
+    check('date de fin valide' in page, 'bulk end date: invalid date refused')
+    status, _, page = bulk('index.php?page=observations&approved=1', 'enddate', [1], bulk_enddate_action='clear')
+    check(int(obs_via_api('TOKA0001').get('end_estimated') or 0) == 0, 'bulk end date cleared')
     status, _, page = bulk('index.php?page=observations&approved=1', 'disapprove', [1, 3])
     clean('bulk disapprove', status, page)
     check('Désapprouver : <strong>2</strong>' in page, 'bulk disapprove')

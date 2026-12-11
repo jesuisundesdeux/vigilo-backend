@@ -42,6 +42,23 @@ function report_category($categories, $id)
     return isset($categories[$id]) ? $categories[$id] : array('name' => 'Catégorie ' . intval($id), 'color' => '#9e9e9e');
 }
 
+/* Names of the user types: id => name (#382) */
+function report_usertype_list()
+{
+    $types = array();
+    foreach ((array) getUsertypesList() as $usertype) {
+        if (isset($usertype['utid'])) {
+            $types[intval($usertype['utid'])] = (string) $usertype['utname'];
+        }
+    }
+    return $types;
+}
+
+function report_usertype($types, $id)
+{
+    return isset($types[$id]) ? $types[$id] : 'Type ' . intval($id);
+}
+
 function report_month_names()
 {
     return array(1 => 'janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.');
@@ -192,7 +209,8 @@ function report_filters($get, $allowed_cities)
     }
     $radius = isset($get['radius']) && in_array(intval($get['radius']), array(25, 50, 100, 200), true) ? intval($get['radius']) : 50;
     $title  = isset($get['title']) && is_scalar($get['title']) ? vigilo_report_truncate(trim((string) $get['title']), 120) : '';
-    return array('cities' => $cities, 'categories' => $ints('categories'), 'from' => $from, 'to' => $to,
+    return array('cities' => $cities, 'categories' => $ints('categories'), 'usertypes' => $ints('usertypes'),
+                 'from' => $from, 'to' => $to,
                  'radius' => $radius, 'title' => $title, 'restricted' => $allowed_cities !== null);
 }
 
@@ -219,6 +237,9 @@ function report_where($filters)
     if (count($filters['categories'])) {
         $where .= " AND obs_categorie IN (" . implode(',', array_map('intval', $filters['categories'])) . ")";
     }
+    if (!empty($filters['usertypes'])) {
+        $where .= " AND obs_list.obs_id IN (SELECT obs_id FROM obs_observation_usertypes WHERE ut_id IN (" . implode(',', array_map('intval', $filters['usertypes'])) . "))";
+    }
     // Given observations only (report of a problem)
     if (isset($filters['ids'])) {
         $ids = array_values(array_filter(array_map('intval', (array) $filters['ids'])));
@@ -238,9 +259,15 @@ function report_observations($db, $filters, $start = null, $end = null)
     }
     $query = mysqli_query($db, "SELECT obs_id, obs_token, obs_city, obs_cityname, obs_cities.city_name,
         obs_coordinates_lat, obs_coordinates_lon, obs_address_string, obs_comment, obs_time, obs_categorie,
+        obs_end_estimated, obs_ut.uts usertypes_concat,
         COALESCE(obs_res.resolution_rank,0) resolution_rank, COALESCE(obs_res.resolved_time,0) resolved_time
       FROM obs_list
       LEFT JOIN obs_cities ON obs_list.obs_city = obs_cities.city_id
+      LEFT JOIN (
+        SELECT obs_id ut_obs_id, GROUP_CONCAT(ut_id ORDER BY ut_id) uts
+        FROM obs_observation_usertypes
+        GROUP BY obs_id
+      ) obs_ut ON obs_list.obs_id = obs_ut.ut_obs_id
       LEFT JOIN (
         SELECT obs_resolutions_tokens.restok_observationid,
                MAX(" . resolution_rank_sql('obs_resolutions.resolution_status') . ") resolution_rank,
@@ -269,6 +296,9 @@ function report_observations($db, $filters, $start = null, $end = null)
             'comment' => (string) $row['obs_comment'],
             'time' => intval($row['obs_time']),
             'category' => intval($row['obs_categorie']),
+            'usertypes' => ($row['usertypes_concat'] !== null && $row['usertypes_concat'] !== '')
+              ? array_map('intval', explode(',', $row['usertypes_concat'])) : array(),
+            'end_estimated' => intval($row['obs_end_estimated']),
             'status' => resolution_status_from_rank($row['resolution_rank']),
             'resolved_time' => intval($row['resolved_time']),
         );
@@ -380,6 +410,44 @@ function report_count_by($observations, $key)
     return $counts;
 }
 
+/* Observations with an estimated end date (#383) */
+function report_count_with_end($observations)
+{
+    $n = 0;
+    foreach ($observations as $obs) {
+        if (!empty($obs['end_estimated'])) {
+            $n++;
+        }
+    }
+    return $n;
+}
+
+/* Observations past their estimated end date and not resolved (#383) */
+function report_count_overdue($observations)
+{
+    $now = time();
+    $n   = 0;
+    foreach ($observations as $obs) {
+        if (!empty($obs['end_estimated']) && intval($obs['end_estimated']) < $now && intval($obs['status']) !== 1) {
+            $n++;
+        }
+    }
+    return $n;
+}
+
+/* Count observations by user type (#382): each observation can carry several types */
+function report_count_by_usertype($observations)
+{
+    $counts = array();
+    foreach ($observations as $obs) {
+        foreach ((isset($obs['usertypes']) ? (array) $obs['usertypes'] : array()) as $utid) {
+            $counts[$utid] = (isset($counts[$utid]) ? $counts[$utid] : 0) + 1;
+        }
+    }
+    arsort($counts);
+    return $counts;
+}
+
 /*
  * Key figures and statistics of the report. $previous: number of observations of the period of
  * the same length just before. $population: inhabitants of the cities of the report (0: unknown).
@@ -438,6 +506,9 @@ function report_stats($observations, $groups, $filters, $previous, $population)
         'recurring_obs' => $recurring_obs,
         'by_month' => $by_month,
         'by_category' => report_count_by($observations, 'category'),
+        'by_usertype' => report_count_by_usertype($observations),
+        'with_end_estimated' => report_count_with_end($observations),
+        'overdue' => report_count_overdue($observations),
         'by_city' => report_count_by($observations, 'city'),
         'by_street' => array_slice($streets, 0, 10, true),
         'weekdays' => $weekdays,
@@ -458,6 +529,7 @@ function report_sections()
         'kpis'            => array('Chiffres clés', false, true),
         'monthly'         => array('Évolution mensuelle', false, true),
         'categories'      => array('Types d\'observation', false, true),
+        'usertypes'       => array('Types d\'usager', false, true),
         'statuses'        => array('État de traitement', false, true),
         'cities'          => array('Répartition par ville', false, true),
         'streets'         => array('Rues les plus concernées', false, true),

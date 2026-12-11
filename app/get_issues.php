@@ -40,6 +40,7 @@ class GetIssues
   protected $format = 'json';
   protected $formatheader = 'application/json; charset=utf-8';
   protected $categorie = array();
+  protected $usertype = array();
   protected $status = -1;
   protected $timefilter = -1;
   protected $sincefilter = null;
@@ -111,6 +112,17 @@ class GetIssues
   public function setCategorie($value) : void
   {
     $this->categorie = explode(',', mysqli_real_escape_string($this->db, $value));
+  }
+
+  // User types (#382): filter on observations carrying at least one of these type ids
+  public function setUsertype($value) : void
+  {
+    $this->usertype = array();
+    foreach (explode(',', (string) $value) as $item) {
+      if (is_numeric(trim($item)) && intval(trim($item)) > 0) {
+        $this->usertype[] = intval(trim($item));
+      }
+    }
   }
 
   public function setStatus($value) : void
@@ -271,6 +283,10 @@ class GetIssues
       $where .= $categorie_search . ')';
     }
 
+    if (count($this->usertype) > 0) {
+      $where .= " AND obs_list.obs_id IN (SELECT obs_id FROM obs_observation_usertypes WHERE ut_id IN (" . implode(',', array_map('intval', $this->usertype)) . "))";
+    }
+
     if ($this->timefilter > -1) {
       $where .= ' AND obs_time > ' . $this->timefilter;
     }
@@ -333,9 +349,16 @@ class GetIssues
     obs_categorie,
     obs_approved,
     obs_archived,
+    obs_end_estimated,
+    obs_ut.uts usertypes_concat,
     COALESCE(obs_res.resolution_rank,0) resolution_rank
     FROM obs_list
-     LEFT JOIN obs_cities ON obs_list.obs_city = obs_cities.city_id 
+     LEFT JOIN obs_cities ON obs_list.obs_city = obs_cities.city_id
+     LEFT JOIN (
+       SELECT obs_id ut_obs_id, GROUP_CONCAT(ut_id ORDER BY ut_id) uts
+       FROM obs_observation_usertypes
+       GROUP BY obs_id
+     ) obs_ut ON obs_list.obs_id = obs_ut.ut_obs_id
      LEFT JOIN (
        SELECT obs_resolutions_tokens.restok_observationid,
               MAX(" . resolution_rank_sql('obs_resolutions.resolution_status') . ") resolution_rank,
@@ -388,7 +411,13 @@ ORDER BY obs_time DESC
             "status" => $resolution_status,
             "group" => 0,
             "categorie" => $result['obs_categorie'],
-            "approved" => $result['obs_approved']
+            "approved" => $result['obs_approved'],
+            // User types (#382): list of type ids, empty for observations created before the field existed
+            "usertypes" => ($result['usertypes_concat'] !== null && $result['usertypes_concat'] !== '')
+              ? array_map('intval', explode(',', $result['usertypes_concat']))
+              : array(),
+            // Estimated end date (#383): unix timestamp, 0 = none
+            "end_estimated" => intval($result['obs_end_estimated'])
           );
           if ($this->archived == 1) {
             $issue['archived'] = intval($result['obs_archived']);
@@ -471,6 +500,9 @@ ORDER BY obs_time DESC
           foreach ($json as $data) {
             $line = '';
             foreach ($data as $value) {
+              if (is_array($value)) {
+                $value = implode('|', $value);
+              }
               $value = str_replace("\n"," ",$value);
               $value = str_replace("\r"," ",$value);
               $line .= str_replace(',', '_', $value) . $sep;
@@ -502,6 +534,8 @@ ORDER BY obs_time DESC
               'group' => $value['group'],
               'categorie' => $value['categorie'],
               'approved' => $value['approved'],
+              'usertypes' => $value['usertypes'],
+              'end_estimated' => $value['end_estimated'],
             ),
           );
         }
@@ -529,6 +563,10 @@ if (!debug_backtrace()) {
 
   if (isset($_GET['c'])) {
     $export->setCategorie($_GET['c']);
+  }
+
+  if (isset($_GET['ut'])) {
+    $export->setUsertype($_GET['ut']);
   }
 
   if (isset($_GET['t'])) {
