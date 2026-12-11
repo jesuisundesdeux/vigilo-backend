@@ -108,8 +108,23 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          # Rekor (the transparency log) is sometimes transiently unavailable;
+          # retry with backoff so a temporary outage does not fail the release.
+          # cosign signing is idempotent, so retries are safe.
+          sign() {
+            ref="$1"; n=0
+            until cosign sign --yes "$ref"; do
+              n=$((n + 1))
+              if [ "$n" -ge 5 ]; then
+                echo "::error::cosign sign failed for $ref after $n attempts"
+                return 1
+              fi
+              echo "cosign sign failed for $ref (attempt $n), retrying in $((n * 30))s..."
+              sleep $((n * 30))
+            done
+          }
           for TAG in $TAGS; do
-            cosign sign --yes "${TAG%%:*}@${DIGEST}"
+            sign "${TAG%%:*}@${DIGEST}"
           done
 
   blur-image:
@@ -175,6 +190,21 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          # Rekor (the transparency log) is sometimes transiently unavailable;
+          # retry with backoff so a temporary outage does not fail the release.
+          # cosign signing is idempotent, so retries are safe.
+          sign() {
+            ref="$1"; n=0
+            until cosign sign --yes "$ref"; do
+              n=$((n + 1))
+              if [ "$n" -ge 5 ]; then
+                echo "::error::cosign sign failed for $ref after $n attempts"
+                return 1
+              fi
+              echo "cosign sign failed for $ref (attempt $n), retrying in $((n * 30))s..."
+              sleep $((n * 30))
+            done
+          }
           for TAG in $TAGS; do
-            cosign sign --yes "${TAG%%:*}@${DIGEST}"
+            sign "${TAG%%:*}@${DIGEST}"
           done
