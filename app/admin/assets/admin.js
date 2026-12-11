@@ -59,7 +59,11 @@
       form.querySelectorAll('[name="' + name + '"], [name="' + name + '[]"]').forEach(function (el) {
         var value = values[name];
         if (el.type === 'checkbox') {
-          el.checked = value === true || value === 1 || value === '1';
+          if (Array.isArray(value)) {
+            el.checked = value.map(String).indexOf(el.value) !== -1;
+          } else {
+            el.checked = value === true || value === 1 || value === '1';
+          }
         } else if (el.type === 'radio') {
           el.checked = el.value === String(value);
         } else if (el.multiple) {

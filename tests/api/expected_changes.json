@@ -130,5 +130,1250 @@
         "association_url": ""
       }
     }
+  },
+  "issues_after_create": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Rue Basse, Saint-Exemple",
+          "approved": "0",
+          "categorie": "3",
+          "cityname": "Saint-Exemple",
+          "comment": "",
+          "coordinates_lat": "43.6020",
+          "coordinates_lon": "3.9020",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1700000100",
+          "token": "<masked>",
+          "usertypes": []
+        },
+        {
+          "address": "Rue Neuve, Testville",
+          "approved": "0",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Il y a un \"souci\" l'été",
+          "coordinates_lat": "43.6010",
+          "coordinates_lon": "3.9010",
+          "end_estimated": 0,
+          "explanation": "Détails",
+          "group": 0,
+          "status": 0,
+          "time": "1700000000",
+          "token": "<masked>",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_after_resolution": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 4,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_after_update": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Rue Neuve, Testville",
+          "approved": "1",
+          "categorie": "4",
+          "cityname": "Testville",
+          "comment": "Corrigé",
+          "coordinates_lat": "43.6011",
+          "coordinates_lon": "3.9011",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1700000000",
+          "token": "<masked>",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_all": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Chemin Vert, Ailleurs",
+          "approved": "1",
+          "categorie": "5",
+          "cityname": "Ailleurs",
+          "comment": "Autre scope",
+          "coordinates_lat": "44.1000",
+          "coordinates_lon": "4.1000",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1650000000",
+          "token": "TOKA0006",
+          "usertypes": []
+        },
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Avenue du Port, Autreville",
+          "approved": "0",
+          "categorie": "3",
+          "cityname": "Autreville",
+          "comment": "En attente",
+          "coordinates_lat": "43.6100",
+          "coordinates_lon": "3.9100",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1610000000",
+          "token": "TOKA0002",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_approved_0": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Avenue du Port, Autreville",
+          "approved": "0",
+          "categorie": "3",
+          "cityname": "Autreville",
+          "comment": "En attente",
+          "coordinates_lat": "43.6100",
+          "coordinates_lon": "3.9100",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1610000000",
+          "token": "TOKA0002",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_approved_1": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Chemin Vert, Ailleurs",
+          "approved": "1",
+          "categorie": "5",
+          "cityname": "Ailleurs",
+          "comment": "Autre scope",
+          "coordinates_lat": "44.1000",
+          "coordinates_lon": "4.1000",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1650000000",
+          "token": "TOKA0006",
+          "usertypes": []
+        },
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_approved_2_admin": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Place Centrale, Saint-Exemple",
+          "approved": "2",
+          "categorie": "4",
+          "cityname": "Saint-Exemple",
+          "comment": "Refusée",
+          "coordinates_lat": "43.6200",
+          "coordinates_lon": "3.9200",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1630000000",
+          "token": "TOKA0004",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_categorie": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_categories": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Avenue du Port, Autreville",
+          "approved": "0",
+          "categorie": "3",
+          "cityname": "Autreville",
+          "comment": "En attente",
+          "coordinates_lat": "43.6100",
+          "coordinates_lon": "3.9100",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1610000000",
+          "token": "TOKA0002",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_cityfield": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Rue des Lilas",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Avenue du Port",
+          "approved": "0",
+          "categorie": "3",
+          "cityname": "Autreville",
+          "comment": "En attente",
+          "coordinates_lat": "43.6100",
+          "coordinates_lon": "3.9100",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1610000000",
+          "token": "TOKA0002",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_cityid": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_count": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_csv": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body_text": "token,coordinates_lat,coordinates_lon,address,comment,explanation,time,status,group,categorie,approved,usertypes,end_estimated,cityname\nTOKA0008,43.6500,3.9500,Impasse Ouest_ Testville,A supprimer,,1670000000,0,0,2,1,,0,Testville\nTOKA0007,43.6400,3.9400,Boulevard Est_ Testville,Résolue,,1660000000,1,0,2,1,,0,Testville\nTOKA0003,43.6003,3.9003,Rue des Lilas_ Bourgade,Proche de la gare,,1620000000,4,0,2,1,,0,Bourgade\nTOKA0002,43.6100,3.9100,Avenue du Port_ Autreville,En attente,,1610000000,0,0,3,0,,0,Autreville\nTOKA0001,43.6000,3.9000,Rue de la Gare_ Testville,Voiture \"garée\"_ trottoir é,Tous les matins,1600000000,0,0,2,1,,0,Testville\n"
+    }
+  },
+  "issues_geojson": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": {
+        "features": [
+          {
+            "geometry": {
+              "coordinates": [
+                3.95,
+                43.65
+              ],
+              "type": "Point"
+            },
+            "properties": {
+              "address": "Impasse Ouest, Testville",
+              "approved": "1",
+              "categorie": "2",
+              "comment": "A supprimer",
+              "description": "{{http://127.0.0.1:8089/generate_panel.php?token=TOKA0008}} ",
+              "end_estimated": 0,
+              "explanation": "",
+              "group": 0,
+              "name": "TOKA0008 A supprimer",
+              "time": "1670000000",
+              "token": "TOKA0008",
+              "usertypes": []
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                3.94,
+                43.64
+              ],
+              "type": "Point"
+            },
+            "properties": {
+              "address": "Boulevard Est, Testville",
+              "approved": "1",
+              "categorie": "2",
+              "comment": "Résolue",
+              "description": "{{http://127.0.0.1:8089/generate_panel.php?token=TOKA0007}} ",
+              "end_estimated": 0,
+              "explanation": "",
+              "group": 0,
+              "name": "TOKA0007 Résolue",
+              "time": "1660000000",
+              "token": "TOKA0007",
+              "usertypes": []
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                3.9003,
+                43.6003
+              ],
+              "type": "Point"
+            },
+            "properties": {
+              "address": "Rue des Lilas, Bourgade",
+              "approved": "1",
+              "categorie": "2",
+              "comment": "Proche de la gare",
+              "description": "{{http://127.0.0.1:8089/generate_panel.php?token=TOKA0003}} ",
+              "end_estimated": 0,
+              "explanation": "",
+              "group": 0,
+              "name": "TOKA0003 Proche de la gare",
+              "time": "1620000000",
+              "token": "TOKA0003",
+              "usertypes": []
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                3.91,
+                43.61
+              ],
+              "type": "Point"
+            },
+            "properties": {
+              "address": "Avenue du Port, Autreville",
+              "approved": "0",
+              "categorie": "3",
+              "comment": "En attente",
+              "description": "{{http://127.0.0.1:8089/generate_panel.php?token=TOKA0002}} ",
+              "end_estimated": 0,
+              "explanation": "",
+              "group": 0,
+              "name": "TOKA0002 En attente",
+              "time": "1610000000",
+              "token": "TOKA0002",
+              "usertypes": []
+            },
+            "type": "Feature"
+          },
+          {
+            "geometry": {
+              "coordinates": [
+                3.9,
+                43.6
+              ],
+              "type": "Point"
+            },
+            "properties": {
+              "address": "Rue de la Gare, Testville",
+              "approved": "1",
+              "categorie": "2",
+              "comment": "Voiture \"garée\", trottoir é",
+              "description": "{{http://127.0.0.1:8089/generate_panel.php?token=TOKA0001}} Tous les matins",
+              "end_estimated": 0,
+              "explanation": "Tous les matins",
+              "group": 0,
+              "name": "TOKA0001 Voiture \"garée\", trottoir é",
+              "time": "1600000000",
+              "token": "TOKA0001",
+              "usertypes": []
+            },
+            "type": "Feature"
+          }
+        ],
+        "type": "FeatureCollection"
+      }
+    }
+  },
+  "issues_radius": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "distance": 41.233016531180716,
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "distance": 0,
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_scope": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Avenue du Port, Autreville",
+          "approved": "0",
+          "categorie": "3",
+          "cityname": "Autreville",
+          "comment": "En attente",
+          "coordinates_lat": "43.6100",
+          "coordinates_lon": "3.9100",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1610000000",
+          "token": "TOKA0002",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_scope_other": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Chemin Vert, Ailleurs",
+          "approved": "1",
+          "categorie": "5",
+          "cityname": "Ailleurs",
+          "comment": "Autre scope",
+          "coordinates_lat": "44.1000",
+          "coordinates_lon": "4.1000",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1650000000",
+          "token": "TOKA0006",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_since_all": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Chemin Vert, Ailleurs",
+          "approved": "1",
+          "categorie": "5",
+          "cityname": "Ailleurs",
+          "comment": "Autre scope",
+          "coordinates_lat": "44.1000",
+          "coordinates_lon": "4.1000",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1650000000",
+          "token": "TOKA0006",
+          "usertypes": []
+        },
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Avenue du Port, Autreville",
+          "approved": "0",
+          "categorie": "3",
+          "cityname": "Autreville",
+          "comment": "En attente",
+          "coordinates_lat": "43.6100",
+          "coordinates_lon": "3.9100",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1610000000",
+          "token": "TOKA0002",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_status_new": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Avenue du Port, Autreville",
+          "approved": "0",
+          "categorie": "3",
+          "cityname": "Autreville",
+          "comment": "En attente",
+          "coordinates_lat": "43.6100",
+          "coordinates_lon": "3.9100",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1610000000",
+          "token": "TOKA0002",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_status_resolved": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_time": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Impasse Ouest, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "A supprimer",
+          "coordinates_lat": "43.6500",
+          "coordinates_lon": "3.9500",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1670000000",
+          "token": "TOKA0008",
+          "usertypes": []
+        },
+        {
+          "address": "Boulevard Est, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Résolue",
+          "coordinates_lat": "43.6400",
+          "coordinates_lon": "3.9400",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 1,
+          "time": "1660000000",
+          "token": "TOKA0007",
+          "usertypes": []
+        },
+        {
+          "address": "Chemin Vert, Ailleurs",
+          "approved": "1",
+          "categorie": "5",
+          "cityname": "Ailleurs",
+          "comment": "Autre scope",
+          "coordinates_lat": "44.1000",
+          "coordinates_lon": "4.1000",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 0,
+          "time": "1650000000",
+          "token": "TOKA0006",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_token": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        }
+      ]
+    }
+  },
+  "issues_token_filters": {
+    "why": "Champs additifs « usertypes » (#382) et « end_estimated » (#383) ajoutés à chaque observation (usertypes : liste d’identifiants, vide pour les observations antérieures ; end_estimated : timestamp unix, 0 = aucune). CSV/GeoJSON : nouvelles colonnes/propriétés. Compatibilité : ajout seulement, les champs existants sont inchangés.",
+    "now": {
+      "body": [
+        {
+          "address": "Rue des Lilas, Bourgade",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Bourgade",
+          "comment": "Proche de la gare",
+          "coordinates_lat": "43.6003",
+          "coordinates_lon": "3.9003",
+          "end_estimated": 0,
+          "explanation": "",
+          "group": 0,
+          "status": 4,
+          "time": "1620000000",
+          "token": "TOKA0003",
+          "usertypes": []
+        },
+        {
+          "address": "Rue de la Gare, Testville",
+          "approved": "1",
+          "categorie": "2",
+          "cityname": "Testville",
+          "comment": "Voiture \"garée\", trottoir é",
+          "coordinates_lat": "43.6000",
+          "coordinates_lon": "3.9000",
+          "end_estimated": 0,
+          "explanation": "Tous les matins",
+          "group": 0,
+          "status": 0,
+          "time": "1600000000",
+          "token": "TOKA0001",
+          "usertypes": []
+        }
+      ]
+    }
   }
 }

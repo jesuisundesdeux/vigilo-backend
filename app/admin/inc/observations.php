@@ -80,6 +80,13 @@ function obsadmin_approve($db, $obs, $approveto, &$messages)
   $approved_before = webhook_approval_state($db, $token);
   mysqli_query($db, "UPDATE obs_list SET obs_approved='" . intval($approveto) . "' WHERE obs_id='" . intval($obs['obs_id']) . "'");
   audit_log('observation_approve', $token, array('approved' => intval($approveto)));
+  // Estimated end date (#383): materialize the "from publication" default at approval time
+  if (intval($approveto) === 1 && $approved_before !== 1 && intval($obs['obs_end_estimated']) === 0) {
+    $enddate_default = category_enddate_default($db, intval($obs['obs_categorie']));
+    if ($enddate_default['mode'] === 'pub' && $enddate_default['days'] > 0) {
+      mysqli_query($db, "UPDATE obs_list SET obs_end_estimated = " . (time() + $enddate_default['days'] * 86400) . " WHERE obs_id = " . intval($obs['obs_id']));
+    }
+  }
   // Published: attached to the matching active problem, if only one (#327)
   if (intval($approveto) === 1 && $approved_before !== 1) {
     $problem = problems_on_publication($db, $token, isset($_SESSION['login']) ? $_SESSION['login'] : '', 'admin');
@@ -252,7 +259,36 @@ if (isset($_POST['obs_id']) && in_array($current_role, $actions_acl['edit']['acc
       }
     }
 
+    /* Estimated end date (#383): date input (yyyy-mm-dd) -> unix timestamp, empty clears it */
+    if (isset($_POST['obs_end_estimated_date'])) {
+      $end_raw = trim((string) $_POST['obs_end_estimated_date']);
+      $end_ts  = 0;
+      if ($end_raw !== '') {
+        $end_dt = DateTime::createFromFormat('Y-m-d', $end_raw);
+        if ($end_dt) {
+          $end_dt->setTime(0, 0, 0);
+          $end_ts = $end_dt->getTimestamp();
+        } else {
+          $end_ts = intval($obs['obs_end_estimated']);
+        }
+      }
+      $update[] = "obs_end_estimated='" . intval($end_ts) . "'";
+      if (intval($obs['obs_end_estimated']) !== intval($end_ts)) {
+        $changes['obs_end_estimated'] = intval($end_ts);
+      }
+    }
+
     mysqli_query($db, "UPDATE obs_list SET " . implode(',', $update) . " WHERE obs_id='" . $obsid . "'");
+
+    /* User types (#382): the form marks its submission so an empty selection clears the types */
+    if (isset($_POST['usertypes_submitted'])) {
+      $posted_ut = array();
+      if (isset($_POST['usertypes']) && is_array($_POST['usertypes'])) {
+        $posted_ut = array_map('intval', $_POST['usertypes']);
+      }
+      set_usertypes_of_observation($db, $obsid, $posted_ut);
+      $changes['usertypes'] = array_values($posted_ut);
+    }
 
     if (isset($_POST['resolution_add']) && is_numeric($_POST['resolution_add']) && intval($_POST['resolution_add']) > 0) {
       $resolution_add = intval($_POST['resolution_add']);
@@ -396,6 +432,8 @@ $bulk_actions = array('approve' => array('acl' => 'approve', 'label' => 'Approuv
                       'disapprove' => array('acl' => 'approve', 'label' => 'Désapprouver'),
                       'pending' => array('acl' => 'approve', 'label' => 'Remettre à qualifier'),
                       'category' => array('acl' => 'edit', 'label' => 'Changer la catégorie'),
+                      'usertypes' => array('acl' => 'edit', 'label' => 'Définir les types d\'usager'),
+                      'enddate' => array('acl' => 'edit', 'label' => 'Date de fin estimée'),
                       'city' => array('acl' => 'edit', 'label' => 'Changer la ville'),
                       'resolution_new' => array('acl' => 'resolve', 'label' => 'Nouvelle résolution regroupant la sélection'),
                       'resolution_add' => array('acl' => 'edit', 'label' => 'Ajouter à une résolution existante'),
@@ -414,6 +452,12 @@ foreach (getCategoriesList() as $categorie) {
     $bulk_categories[intval($categorie['catid'])] = (string) $categorie['catname'];
   }
 }
+$bulk_usertypes_list = array();
+foreach (getUsertypesList() as $usertype) {
+  if (empty($usertype['utdisable'])) {
+    $bulk_usertypes_list[intval($usertype['utid'])] = (string) $usertype['utname'];
+  }
+}
 
 if (isset($_POST['bulk_action'])) {
   $bulk_key = (string) $_POST['bulk_action'];
@@ -424,6 +468,24 @@ if (isset($_POST['bulk_action'])) {
   $bulk_value = isset($_POST['bulk_value_' . $bulk_key]) && is_scalar($_POST['bulk_value_' . $bulk_key]) ? intval($_POST['bulk_value_' . $bulk_key]) : 0;
   $bulk_check = mysqli_query($db, "SELECT resolution_id FROM obs_resolutions WHERE resolution_id='" . $bulk_value . "' LIMIT 1");
   $bulk_resolution_ok = $bulk_check && mysqli_num_rows($bulk_check) == 1;
+  // User types (#382): chosen set (empty clears), filtered to active types at write time
+  $bulk_usertypes = (isset($_POST['bulk_usertypes']) && is_array($_POST['bulk_usertypes'])) ? array_map('intval', $_POST['bulk_usertypes']) : array();
+  // Estimated end date (#383): explicit date, apply the category default, or clear
+  $bulk_enddate_action = (isset($_POST['bulk_enddate_action']) && in_array($_POST['bulk_enddate_action'], array('date', 'default', 'clear'), true)) ? $_POST['bulk_enddate_action'] : 'date';
+  $bulk_enddate_ts    = null;
+  $bulk_enddate_valid = true;
+  if ($bulk_enddate_action == 'date') {
+    $bulk_enddate_raw = isset($_POST['bulk_enddate_date']) ? trim((string) $_POST['bulk_enddate_date']) : '';
+    $bulk_enddate_dt  = $bulk_enddate_raw !== '' ? DateTime::createFromFormat('Y-m-d', $bulk_enddate_raw) : false;
+    if ($bulk_enddate_dt) {
+      $bulk_enddate_dt->setTime(0, 0, 0);
+      $bulk_enddate_ts = $bulk_enddate_dt->getTimestamp();
+    } else {
+      $bulk_enddate_valid = false;
+    }
+  } elseif ($bulk_enddate_action == 'clear') {
+    $bulk_enddate_ts = 0;
+  }
   $bulk_obs = array();
   $refused  = 0;
   foreach ($bulk_ids as $bulk_id) {
@@ -446,6 +508,8 @@ if (isset($_POST['bulk_action'])) {
     obsadmin_message($messages, 'warning', 'Choisir une catégorie active.');
   } elseif ($bulk_key == 'city' && !isset($citylistname[$bulk_value])) {
     obsadmin_message($messages, 'warning', 'Choisir une ville.');
+  } elseif ($bulk_key == 'enddate' && $bulk_enddate_action == 'date' && !$bulk_enddate_valid) {
+    obsadmin_message($messages, 'warning', 'Saisir une date de fin valide, ou choisir « appliquer le défaut de la catégorie » / « effacer ».');
   } elseif ($bulk_key == 'resolution_add' && !$bulk_resolution_ok) {
     obsadmin_message($messages, 'warning', 'Choisir une résolution.');
   } else {
@@ -460,6 +524,25 @@ if (isset($_POST['bulk_action'])) {
         mysqli_query($db, "UPDATE obs_list SET obs_categorie='" . $bulk_value . "' WHERE obs_id='" . $obsid . "'");
         delete_token_cache($token);
         audit_log('observation_edit', $token, array('obs_categorie' => $bulk_value));
+      } elseif ($bulk_key == 'usertypes') {
+        set_usertypes_of_observation($db, $obsid, $bulk_usertypes);
+        delete_token_cache($token);
+        audit_log('observation_edit', $token, array('usertypes' => array_values($bulk_usertypes)));
+      } elseif ($bulk_key == 'enddate') {
+        if ($bulk_enddate_action == 'default') {
+          $def = category_enddate_default($db, intval($obs['obs_categorie']));
+          $ts  = 0;
+          if ($def['mode'] == 'obs' && $def['days'] > 0) {
+            $ts = intval($obs['obs_time']) + $def['days'] * 86400;
+          } elseif ($def['mode'] == 'pub' && $def['days'] > 0 && intval($obs['obs_approved']) === 1) {
+            $ts = time() + $def['days'] * 86400;
+          }
+        } else {
+          $ts = intval($bulk_enddate_ts);
+        }
+        mysqli_query($db, "UPDATE obs_list SET obs_end_estimated='" . intval($ts) . "' WHERE obs_id='" . $obsid . "'");
+        delete_token_cache($token);
+        audit_log('observation_edit', $token, array('obs_end_estimated' => intval($ts)));
       } elseif ($bulk_key == 'city') {
         mysqli_query($db, "UPDATE obs_list SET obs_city='" . $bulk_value . "', obs_cityname='' WHERE obs_id='" . $obsid . "'");
         audit_log('observation_edit', $token, array('obs_city' => $bulk_value));
@@ -983,7 +1066,7 @@ if (!empty($bulk_actions_shown) && count($observations) > 0) { ?>
       <option value="">Action sur la sélection…</option>
       <?php foreach ($bulk_actions_shown as $bulk_key => $bulk_action) {
         $bulk_attr = '';
-        if (in_array($bulk_key, array('category', 'city', 'resolution_add'), true)) {
+        if (in_array($bulk_key, array('category', 'usertypes', 'enddate', 'city', 'resolution_add'), true)) {
           $bulk_attr = ' data-field="' . h($bulk_key) . '"';
         }
         if ($bulk_key == 'delete') {
@@ -1001,6 +1084,28 @@ if (!empty($bulk_actions_shown) && count($observations) > 0) { ?>
         <option value="<?= intval($bulk_catid) ?>"><?= h($bulk_catname) ?></option>
         <?php } ?>
       </select>
+    </span>
+    <?php } ?>
+    <?php if (isset($bulk_actions['usertypes'])) { ?>
+    <span data-bulk-field="usertypes" hidden>
+      <span class="small text-body-secondary me-1">Types :</span>
+      <?php foreach ($bulk_usertypes_list as $bulk_utid => $bulk_utname) { ?>
+      <span class="form-check form-check-inline">
+        <input class="form-check-input" type="checkbox" name="bulk_usertypes[]" id="bulk-ut-<?= intval($bulk_utid) ?>" value="<?= intval($bulk_utid) ?>" />
+        <label class="form-check-label small" for="bulk-ut-<?= intval($bulk_utid) ?>"><?= h($bulk_utname) ?></label>
+      </span>
+      <?php } ?>
+    </span>
+    <?php } ?>
+    <?php if (isset($bulk_actions['enddate'])) { ?>
+    <span data-bulk-field="enddate" hidden>
+      <label class="visually-hidden" for="bulk-enddate-action">Date de fin</label>
+      <select class="form-select form-select-sm w-auto d-inline-block" name="bulk_enddate_action" id="bulk-enddate-action" data-bulk-enddate-action>
+        <option value="date">Fixer la date</option>
+        <option value="default">Appliquer le défaut de la catégorie</option>
+        <option value="clear">Effacer la date</option>
+      </select>
+      <input type="date" class="form-control form-control-sm w-auto d-inline-block" name="bulk_enddate_date" id="bulk-enddate-date" data-bulk-enddate-date aria-label="Date de fin estimée" />
     </span>
     <?php } ?>
     <?php if (isset($bulk_actions['city'])) { ?>
@@ -1054,6 +1159,26 @@ foreach ($categorielist as $categorie) {
     $category_names[intval($categorie['catid'])] = isset($categorie['catname']) ? (string) $categorie['catname'] : '';
   }
 }
+// User types (#382): id => name, and the types carried by each listed observation
+$usertype_names = array();
+foreach (getUsertypesList() as $usertype) {
+  $usertype_names[intval($usertype['utid'])] = (string) $usertype['utname'];
+}
+$observation_usertypes = array();
+if (count($observations) > 0) {
+  $obs_id_list = array();
+  foreach ($observations as $obs_row_ids) {
+    if (isset($obs_row_ids['obs_id'])) {
+      $obs_id_list[] = intval($obs_row_ids['obs_id']);
+    }
+  }
+  if (count($obs_id_list) > 0) {
+    $ut_query = mysqli_query($db, "SELECT obs_id, ut_id FROM obs_observation_usertypes WHERE obs_id IN (" . implode(',', $obs_id_list) . ")");
+    while ($ut_query && ($ut_row = mysqli_fetch_assoc($ut_query))) {
+      $observation_usertypes[intval($ut_row['obs_id'])][] = intval($ut_row['ut_id']);
+    }
+  }
+}
 $resolution_badges = array(
   1 => array('text-bg-success', 'bi-check2-all', 'Résolue'),
   4 => array('text-bg-info', 'bi-check2-circle', 'Indiquée résolue'),
@@ -1095,7 +1220,9 @@ foreach ($observations as $result_obs) {
   $edit_fill = array('obs_id' => $obs_id, 'obs_comment' => (string) $result_obs['obs_comment'], 'obs_explanation' => (string) $result_obs['obs_explanation'],
                      'obs_categorie' => $catid, 'obs_address_string' => (string) $result_obs['obs_address_string'],
                      'obs_city' => intval($result_obs['obs_city']), 'obs_cityname' => $cityname, 'city_shown' => $cityname === '', 'cityname_shown' => $cityname !== '',
-                     'post_date' => date('d/m/Y', $obs_time), 'post_heure' => date('H:i', $obs_time));
+                     'post_date' => date('d/m/Y', $obs_time), 'post_heure' => date('H:i', $obs_time),
+                     'usertypes' => usertypes_of_observation($db, $obs_id),
+                     'obs_end_estimated_date' => intval($result_obs['obs_end_estimated']) > 0 ? date('Y-m-d', intval($result_obs['obs_end_estimated'])) : '');
   // A resolution concerns a published observation not already in one
   $can_link = $can_act && $can_link_role && !$in_resolution && intval($result_obs['obs_approved']) == 1;
   $more = array();
@@ -1138,6 +1265,9 @@ foreach ($observations as $result_obs) {
           <div class="fw-semibold small"><?= h(isset($category_names[$catid]) ? $category_names[$catid] : '#' . $catid) ?></div>
           <?php if (trim((string) $result_obs['obs_comment']) !== '') { ?><div class="text-break"><?= h($result_obs['obs_comment']) ?></div><?php } ?>
           <?php if (trim((string) $result_obs['obs_explanation']) !== '') { ?><div class="obs-meta obs-clamp" title="<?= h($result_obs['obs_explanation']) ?>"><?= h(vigilo_truncate($result_obs['obs_explanation'], 120)) ?></div><?php } ?>
+          <?php $obs_ut = isset($observation_usertypes[$obs_id]) ? $observation_usertypes[$obs_id] : array();
+          if (count($obs_ut) > 0) { ?><div class="obs-meta"><?php foreach ($obs_ut as $obs_ut_id) { ?><span class="badge text-bg-light border me-1"><i class="bi bi-person-walking"></i> <?= h(isset($usertype_names[$obs_ut_id]) ? $usertype_names[$obs_ut_id] : '#' . $obs_ut_id) ?></span><?php } ?></div><?php } ?>
+          <?php if (intval($result_obs['obs_end_estimated']) > 0) { ?><div class="obs-meta"><i class="bi bi-calendar-check"></i> Fin estimée : <?= h(date('d/m/Y', intval($result_obs['obs_end_estimated']))) ?></div><?php } ?>
         </td>
         <td class="obs-loc">
           <div class="text-break"><?= h($result_obs['obs_address_string']) ?></div>
@@ -1235,6 +1365,7 @@ foreach ($observations as $result_obs) {
     <form class="modal-content" method="POST" action="<?= h($listurl) ?>">
       <?= csrf_field() ?>
       <input type="hidden" name="obs_id" value="" />
+      <input type="hidden" name="usertypes_submitted" value="1" />
       <div class="modal-header">
         <h2 class="modal-title h5" id="obsEditModalTitle">Modifier l'observation</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
@@ -1281,6 +1412,20 @@ foreach ($observations as $result_obs) {
           <div class="col-6 col-md-3">
             <label for="obs-edit-time" class="form-label">Heure</label>
             <input type="text" class="form-control" id="obs-edit-time" name="post_heure" value="" placeholder="hh:mm" required />
+          </div>
+          <div class="col-6 col-md-3">
+            <label for="obs-edit-enddate" class="form-label">Date de fin estimée</label>
+            <input type="date" class="form-control" id="obs-edit-enddate" name="obs_end_estimated_date" value="" />
+            <div class="form-text">Vide = aucune.</div>
+          </div>
+          <div class="col-12">
+            <label class="form-label d-block">Types d'usager</label>
+            <?php foreach (getUsertypesList() as $edit_ut) { if (!empty($edit_ut['utdisable'])) { continue; } ?>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="checkbox" name="usertypes[]" id="obs-edit-ut-<?= intval($edit_ut['utid']) ?>" value="<?= intval($edit_ut['utid']) ?>" />
+              <label class="form-check-label" for="obs-edit-ut-<?= intval($edit_ut['utid']) ?>"><?= h($edit_ut['utname']) ?></label>
+            </div>
+            <?php } ?>
           </div>
         </div>
       </div>

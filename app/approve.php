@@ -53,14 +53,23 @@ if (isset($_GET['approved']) and is_numeric($_GET['approved'])) {
 }
 
 /* Check existence of token database */
-$checktoken_query = mysqli_query($db, "SELECT obs_token,obs_scope,obs_comment,obs_time,obs_coordinates_lat,obs_coordinates_lon,obs_categorie,obs_city,obs_cityname,obs_address_string FROM obs_list WHERE obs_token='" . $token . "' LIMIT 1");
+$checktoken_query = mysqli_query($db, "SELECT obs_id,obs_token,obs_scope,obs_comment,obs_time,obs_coordinates_lat,obs_coordinates_lon,obs_categorie,obs_city,obs_cityname,obs_address_string,obs_end_estimated FROM obs_list WHERE obs_token='" . $token . "' LIMIT 1");
 if (mysqli_num_rows($checktoken_query) != 1) {
     jsonError($error_prefix, "Token : " . $token . " does not exist.", "TOKENNOTEXISTS", 400);
 }
+$obs_row = mysqli_fetch_assoc($checktoken_query);
 
 /* Set the observation to approved */
 $approved_before = webhook_approval_state($db, $token);
 $query = mysqli_query($db, "UPDATE obs_list set obs_approved=" . $approved . " WHERE obs_token='" . $token . "'");
+
+/* Estimated end date (#383): materialize the "from publication" default at approval time */
+if (intval($approved) === 1 && intval($approved_before) !== 1 && intval($obs_row['obs_end_estimated']) === 0) {
+    $enddate_default = category_enddate_default($db, intval($obs_row['obs_categorie']));
+    if ($enddate_default['mode'] === 'pub' && $enddate_default['days'] > 0) {
+        mysqli_query($db, "UPDATE obs_list SET obs_end_estimated = " . (time() + $enddate_default['days'] * 86400) . " WHERE obs_id = " . intval($obs_row['obs_id']));
+    }
+}
 
 /* Journal (#75): moderation done from the web app (by key, no admin session) */
 audit_log('observation_approve', $token_raw, array('approved' => $approved, 'via' => 'api'), role_login_for_key($db, $key), $role);

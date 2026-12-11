@@ -75,7 +75,8 @@ mise à jour ne demande une action que dans les cas ci-dessous. Les nouveautés 
 | 0.0.17 à 0.0.21 | 0.0.22 | Mise à jour manuelle (ci-dessous) |
 | 0.0.22 à 0.0.31 | 0.0.32 et suivantes | Docker : `WATCHTOWER_TOKEN` ; à vérifier : webhooks à plusieurs événements (ci-dessous) |
 | 0.0.32, 0.0.33 | 0.0.34 et suivantes | Vérifier l'adresse de l'instance (ci-dessous) |
-| 0.0.34 et suivantes | dernière version | Aucune |
+| 0.0.34 à 0.0.41 | 0.0.42 et suivantes | Facultatif : régler les types d'usager et les dates de fin (ci-dessous) |
+| 0.0.42 et suivantes | dernière version | Aucune |
 
 Une mise à jour qui saute plusieurs versions cumule leurs actions.
 
@@ -111,6 +112,19 @@ Une mise à jour qui saute plusieurs versions cumule leurs actions.
 
 - Vérifiez que l'**adresse de l'instance** est renseignée (Configuration, `vigilo_urlbase`) : les liens pour choisir
   un mot de passe l'utilisent.
+
+#### Vers 0.0.42 et suivantes (facultatif)
+
+La migration ajoute, sans aucune action requise, le champ **type d'usager** (page admin « Types d'usager »,
+pré-remplie avec Piéton, Cycliste, PMR, VÉLI — tous actifs) et la **date de fin estimée** des observations. Selon
+l'usage de l'instance :
+
+- **Types d'usager** : désactivez ceux qui ne vous concernent pas (gardez-en au moins un), ajoutez les vôtres, et —
+  si des applications mobiles anciennes créent encore des observations — choisissez un **type par défaut** (elles
+  n'envoient pas encore le champ ; sinon ces observations restent sans type). Les observations existantes n'ont aucun
+  type : affectez-les en lot depuis la page Observations si besoin.
+- **Dates de fin** : pour qu'une date de fin estimée soit proposée automatiquement, réglez un défaut par catégorie
+  (page « Catégories » : délai depuis la date d'observation ou de publication).
 
 ### Publier une version (mainteneurs)
 

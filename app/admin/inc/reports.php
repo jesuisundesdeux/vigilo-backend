@@ -39,6 +39,10 @@ foreach (getCategoriesList() as $categorie) {
     $report_categories[intval($categorie['catid'])] = (string) $categorie['catname'] . (!empty($categorie['catdisable']) ? ' (désactivée)' : '');
   }
 }
+$report_usertypes = array();
+foreach (getUsertypesList() as $usertype) {
+  $report_usertypes[intval($usertype['utid'])] = (string) $usertype['utname'] . (!empty($usertype['utdisable']) ? ' (désactivé)' : '');
+}
 ?>
 <p class="text-body-secondary">Rapport des observations publiées pour une collectivité : chiffres clés, statistiques, lieux où les observations se répètent (observations similaires regroupées) et carte. Il s'ouvre dans un nouvel onglet, en <strong>document</strong> (A4) ou en <strong>diaporama</strong> (16:9), et s'enregistre en PDF avec le bouton « Imprimer / PDF » (fonction d'impression du navigateur). Les observations archivées sont comptées.</p>
 
@@ -92,6 +96,20 @@ foreach (getCategoriesList() as $categorie) {
           <?php } ?>
         </div>
       </fieldset>
+
+      <?php if (count($report_usertypes) > 1) { ?>
+      <fieldset class="col-lg-6">
+        <legend class="form-label fw-semibold fs-6">Types d'usager <span class="text-body-secondary small fw-normal">(aucun coché : tous)</span></legend>
+        <div class="report-checks border rounded p-2">
+          <?php foreach ($report_usertypes as $ut_id => $ut_name) { ?>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="usertypes[]" value="<?= intval($ut_id) ?>" id="report_ut_<?= intval($ut_id) ?>">
+            <label class="form-check-label" for="report_ut_<?= intval($ut_id) ?>"><?= h($ut_name) ?></label>
+          </div>
+          <?php } ?>
+        </div>
+      </fieldset>
+      <?php } ?>
 
       <div class="col-sm-6 col-lg-4">
         <label for="report_radius" class="form-label fw-semibold">Regrouper les observations similaires</label>

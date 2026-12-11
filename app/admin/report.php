@@ -103,6 +103,12 @@ foreach ($stats['by_category'] as $cat_id => $count) {
   $cat = report_category($categories, $cat_id);
   $category_rows[] = array($cat['name'], $count, $cat['color']);
 }
+// User types (#382)
+$usertypes_named = report_usertype_list();
+$usertype_rows = array();
+foreach ($stats['by_usertype'] as $ut_id => $count) {
+  $usertype_rows[] = array(report_usertype($usertypes_named, $ut_id), $count, '#5a7d9a');
+}
 $status_rows = array();
 foreach (array(1, 4, 3, 2, 0) as $status) {
   $status_rows[] = array(report_status_names()[$status], $stats['statuses'][$status], report_status_colors()[$status]);
@@ -243,8 +249,13 @@ function report_problem_detail_html($row, $categories, $statuses, $priorities, $
 }
 
 $cities_shown = count($filters['cities']) != 1;
+$usertype_names_shown = array();
+foreach ($filters['usertypes'] as $ut_id) {
+  $usertype_names_shown[] = report_usertype($usertypes_named, $ut_id);
+}
 $filters_text = 'Période ' . $period_text . ' · ' . (count($city_names) ? 'Villes : ' . implode(', ', $city_names) : ($filters['restricted'] ? 'Vos villes' : 'Toutes les villes'))
-  . ' · ' . (count($category_names) ? 'Types : ' . implode(', ', $category_names) : 'Tous les types d\'observation');
+  . ' · ' . (count($category_names) ? 'Types : ' . implode(', ', $category_names) : 'Tous les types d\'observation')
+  . (count($usertype_names_shown) ? ' · Usagers : ' . implode(', ', $usertype_names_shown) : '');
 $method_text = 'Observations publiées (approuvées par la modération) ' . $period_text . ', archivées comprises. État de traitement : '
   . 'le plus avancé des résolutions de chaque observation. Observations similaires : même catégorie, à moins de ' . intval($filters['radius'])
   . ' m l\'une de l\'autre ou dans la même rue. Délai de résolution : médiane entre la date de l\'observation et celle de sa résolution.';
@@ -310,6 +321,12 @@ $section = function ($title, $content, $class = '') use ($slides) {
       }
       if (isset($sections['categories'])) {
         echo $section('Types d\'observation', report_svg_bars(array_slice($category_rows, 0, 12), 'Observations par type'));
+      }
+      if (isset($sections['usertypes']) && count($usertype_rows) > 0) {
+        $usertype_note = $stats['with_end_estimated'] > 0
+          ? '<p class="note">' . h(report_number($stats['with_end_estimated'])) . ' observation(s) ont une date de fin estimée, dont ' . h(report_number($stats['overdue'])) . ' dépassée(s) et non résolue(s).</p>'
+          : '';
+        echo $section('Types d\'usager', report_svg_bars(array_slice($usertype_rows, 0, 12), 'Observations par type d\'usager') . $usertype_note);
       }
       $status_html = report_svg_stack($status_rows, 'État de traitement des observations');
       if (!isset($sections['statuses'])) {
