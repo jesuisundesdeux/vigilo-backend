@@ -165,8 +165,8 @@ désactivables mais plus modifiables). Un type peut porter des **sous-types** da
 avec `stid`, `stname`, `stname_en_US` et `stdisable` (`true` si l'instance l'a désactivé) ; un type sans sous-type n'a
 pas la clé `utsubtypes`.
 
-Sur une instance antérieure à 0.0.42, la route n'existe pas (404) : le client se replie alors sur la liste nationale de
-vigilo-conf (`usertypelist.json`) depuis la 0.0.43, ou masque le champ « type d'usager » sinon.
+Sur une instance antérieure à 0.0.42, la route n'existe pas (404) : le client masque alors le champ « type d'usager »
+(la fonctionnalité n'est pas prise en charge par le backend, pas de repli national côté client).
 
 ___
 
