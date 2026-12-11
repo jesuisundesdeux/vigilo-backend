@@ -408,6 +408,9 @@ function getCategoriesList()
         if (isset($local[$id]) && !$local[$id]['cat_custom'] && $local[$id]['cat_disabled']) {
             $category['catdisable'] = true;
         }
+        if (isset($local[$id])) {
+            category_enddate_fields($category, $local[$id]);
+        }
         $list[] = $category;
         if (isset($local[$id]) && !$local[$id]['cat_custom']) {
             unset($local[$id]);
@@ -430,9 +433,28 @@ function getCategoriesList()
         if ($row['cat_disabled']) {
             $category['catdisable'] = true;
         }
+        category_enddate_fields($category, $row);
         $list[] = $category;
     }
     return $list;
+}
+
+/*
+ * Attach the estimated end-date default of a category (#383, exposed since 0.0.43) to its
+ * get_categories entry, from its obs_categories row. Additive: added only when enabled
+ * ('obs' or 'pub'); absent means disabled, the web app then greys / hides the field.
+ */
+function category_enddate_fields(&$category, $row)
+{
+    if (!isset($row['cat_enddate_mode'])) {
+        return;
+    }
+    $mode = (string) $row['cat_enddate_mode'];
+    if ($mode !== 'obs' && $mode !== 'pub') {
+        return;
+    }
+    $category['catenddatemode'] = $mode;
+    $category['catenddatedays'] = isset($row['cat_enddate_days']) ? intval($row['cat_enddate_days']) : 0;
 }
 
 /*
@@ -443,6 +465,14 @@ function getCategoriesList()
 function getUsertypesList()
 {
     global $db;
+    // Configured default user type (#382, since 0.0.43): the web app pre-checks it when
+    // creating an observation. 0 = none configured.
+    $default_ut    = 0;
+    $default_query = mysqli_query($db, "SELECT config_value FROM obs_config WHERE config_param = 'vigilo_usertype_default' LIMIT 1");
+    $default_row   = $default_query ? mysqli_fetch_assoc($default_query) : null;
+    if ($default_row && is_numeric($default_row['config_value'])) {
+        $default_ut = intval($default_row['config_value']);
+    }
     $list  = array();
     $query = mysqli_query($db, "SELECT * FROM obs_usertypes ORDER BY ut_order, ut_id");
     while ($query && ($row = mysqli_fetch_assoc($query))) {
@@ -457,6 +487,10 @@ function getUsertypesList()
         }
         if ((int) $row['ut_disabled'] === 1) {
             $usertype['utdisable'] = true;
+        }
+        // Default flag only on an active type (a disabled default is never pre-checked)
+        if ($default_ut > 0 && intval($row['ut_id']) === $default_ut && (int) $row['ut_disabled'] !== 1) {
+            $usertype['utdefault'] = true;
         }
         $list[] = $usertype;
     }
