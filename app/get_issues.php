@@ -351,6 +351,7 @@ class GetIssues
     obs_archived,
     obs_end_estimated,
     obs_ut.uts usertypes_concat,
+    obs_st.sts usersubtypes_concat,
     COALESCE(obs_res.resolution_rank,0) resolution_rank
     FROM obs_list
      LEFT JOIN obs_cities ON obs_list.obs_city = obs_cities.city_id
@@ -359,6 +360,11 @@ class GetIssues
        FROM obs_observation_usertypes
        GROUP BY obs_id
      ) obs_ut ON obs_list.obs_id = obs_ut.ut_obs_id
+     LEFT JOIN (
+       SELECT obs_id st_obs_id, GROUP_CONCAT(st_id ORDER BY st_id) sts
+       FROM obs_observation_usersubtypes
+       GROUP BY obs_id
+     ) obs_st ON obs_list.obs_id = obs_st.st_obs_id
      LEFT JOIN (
        SELECT obs_resolutions_tokens.restok_observationid,
               MAX(" . resolution_rank_sql('obs_resolutions.resolution_status') . ") resolution_rank,
@@ -415,6 +421,10 @@ ORDER BY obs_time DESC
             // User types (#382): list of type ids, empty for observations created before the field existed
             "usertypes" => ($result['usertypes_concat'] !== null && $result['usertypes_concat'] !== '')
               ? array_map('intval', explode(',', $result['usertypes_concat']))
+              : array(),
+            // User subtypes (#382, since 0.0.43): list of subtype ids, empty when none
+            "usersubtypes" => ($result['usersubtypes_concat'] !== null && $result['usersubtypes_concat'] !== '')
+              ? array_map('intval', explode(',', $result['usersubtypes_concat']))
               : array(),
             // Estimated end date (#383): unix timestamp, 0 = none
             "end_estimated" => intval($result['obs_end_estimated'])
@@ -535,6 +545,7 @@ ORDER BY obs_time DESC
               'categorie' => $value['categorie'],
               'approved' => $value['approved'],
               'usertypes' => $value['usertypes'],
+              'usersubtypes' => $value['usersubtypes'],
               'end_estimated' => $value['end_estimated'],
             ),
           );

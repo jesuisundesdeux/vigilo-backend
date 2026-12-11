@@ -13,6 +13,27 @@
 - **Admin, page « Catégories »** : le réglage de la date de fin estimée par défaut passe par un bouton **sur chaque
   ligne de catégorie** (la section dédiée est supprimée). Comportement et stockage inchangés.
 
+### Types d'usager nationaux, sous-types et restriction par catégorie (#382)
+- **Les types d'usager viennent désormais de la configuration partagée** (vigilo-conf, `usertypelist.json`), comme
+  les catégories nationales. Chaque instance ne peut plus que les **désactiver / réactiver** (page « Types d'usager »
+  de l'admin) ; la **création / le renommage** de types propres à l'instance est retiré. Les types propres créés avec
+  0.0.42 (`ut_custom = 1`) **restent listés et désactivables**, mais ne peuvent plus être créés ni renommés.
+- **Sous-types** : un type national peut porter des **sous-types** (ex. piéton → « en fauteuil roulant »,
+  « aveugle ou malvoyant »…), multilingues, chacun désactivable par l'instance. `get_usertypes.php` les expose sous
+  **`utsubtypes`** (`stid`, `stname`, `stname_en_US`, `stdisable`). Une observation peut porter, **pour chaque type
+  choisi, un ou plusieurs sous-types** (`create_issue.php`, paramètre **`usersubtypes`** ; `get_issues.php`, champ
+  **`usersubtypes`**). Un sous-type n'est conservé que si son type parent est choisi (sinon erreur
+  **`USERSUBTYPENOTALLOWED`**). Les observations antérieures n'ont **aucun** sous-type.
+- **Restriction des types par catégorie** : une catégorie peut limiter les types d'usager qui la concernent (vide =
+  tous). Catégories nationales : champ **`catusertypes`** de `categorielist.json`, exposé par `get_categories.php`.
+  Catégories propres à l'instance : réglage dans l'admin (bouton « Types d'usager » sur la ligne de catégorie).
+  `create_issue.php` **refuse** un type hors de la contrainte (erreur **`USERTYPENOTALLOWED`**) et, si un seul type est
+  permis, l'attribue d'office.
+- **Compatibilité** : ajout de champs seulement ; les clients à jour affichent les sous-types et la restriction, les
+  anciens les ignorent. Migration `init-0.0.43.sql` (tables `obs_observation_usersubtypes`, `obs_usersubtypes`,
+  `obs_category_usertypes`). La liste nationale ne contient plus le type « PMR » (couvert par les sous-types de
+  piéton) ; aucune observation existante n'est modifiée.
+
 ## 0.0.42
 
 ### Type d'usager des observations (#382)

@@ -399,6 +399,12 @@ function getCategoriesList()
     while ($query && ($row = mysqli_fetch_assoc($query))) {
         $local[intval($row['cat_id'])] = $row;
     }
+    // Allowed user types per category of the instance (#382, since 0.0.43), empty = all
+    $cat_usertypes = array();
+    $query = mysqli_query($db, "SELECT cat_id, ut_id FROM obs_category_usertypes ORDER BY cat_id, ut_id");
+    while ($query && ($row = mysqli_fetch_assoc($query))) {
+        $cat_usertypes[intval($row['cat_id'])][] = intval($row['ut_id']);
+    }
     $list = array();
     foreach (getNationalCategoriesList() as $category) {
         if (!is_array($category) || !isset($category['catid'])) {
@@ -434,6 +440,9 @@ function getCategoriesList()
             $category['catdisable'] = true;
         }
         category_enddate_fields($category, $row);
+        if (!empty($cat_usertypes[$id])) {
+            $category['catusertypes'] = $cat_usertypes[$id];
+        }
         $list[] = $category;
     }
     return $list;
@@ -457,39 +466,112 @@ function category_enddate_fields(&$category, $row)
     $category['catenddatedays'] = isset($row['cat_enddate_days']) ? intval($row['cat_enddate_days']) : 0;
 }
 
+/* User types shared by every instance (vigilo-conf, usertypelist.json), since 0.0.43 */
+function getNationalUsertypesList()
+{
+    global $config;
+    return getCachedRemoteJson($config['USERTYPES_NATIONAL_URL'], 'usertypes', 3600);
+}
+
+/* Subtype ids disabled by this instance (obs_usersubtypes), as a set stid => true. */
+function usersubtype_disabled_ids($db)
+{
+    $ids   = array();
+    $query = mysqli_query($db, "SELECT st_id FROM obs_usersubtypes WHERE st_disabled = 1");
+    while ($query && ($row = mysqli_fetch_assoc($query))) {
+        $ids[intval($row['st_id'])] = true;
+    }
+    return $ids;
+}
+
 /*
- * User types of an observation (#382), read from obs_usertypes. Same spirit as the categories:
- * disabled types stay listed (existing observations keep their name). Format close to the
- * categories one, read by the applications through get_usertypes.php.
+ * User types of an observation (#382). Since 0.0.43 the list comes from the national file
+ * (vigilo-conf, usertypelist.json) merged with this instance's disables: obs_usertypes for a type,
+ * obs_usersubtypes for a subtype. Each type carries its subtypes. Types propres to the instance
+ * created before 0.0.43 (ut_custom = 1) stay listed. Read by the applications through
+ * get_usertypes.php, same spirit as get_categories.php.
  */
 function getUsertypesList()
 {
     global $db;
-    // Configured default user type (#382, since 0.0.43): the web app pre-checks it when
-    // creating an observation. 0 = none configured.
-    $default_ut    = 0;
-    $default_query = mysqli_query($db, "SELECT config_value FROM obs_config WHERE config_param = 'vigilo_usertype_default' LIMIT 1");
-    $default_row   = $default_query ? mysqli_fetch_assoc($default_query) : null;
-    if ($default_row && is_numeric($default_row['config_value'])) {
-        $default_ut = intval($default_row['config_value']);
+    // Instance overrides: disabled flag per type id, and any legacy custom type (ut_custom = 1)
+    $local = array();
+    $q     = mysqli_query($db, "SELECT * FROM obs_usertypes ORDER BY ut_order, ut_id");
+    while ($q && ($row = mysqli_fetch_assoc($q))) {
+        $local[intval($row['ut_id'])] = $row;
+    }
+    $sub_off = usersubtype_disabled_ids($db);
+    // Configured default user type (since 0.0.43): the web app pre-checks it at creation. 0 = none.
+    $default_ut = 0;
+    $dq = mysqli_query($db, "SELECT config_value FROM obs_config WHERE config_param = 'vigilo_usertype_default' LIMIT 1");
+    $dr = $dq ? mysqli_fetch_assoc($dq) : null;
+    if ($dr && is_numeric($dr['config_value'])) {
+        $default_ut = intval($dr['config_value']);
     }
     $list  = array();
-    $query = mysqli_query($db, "SELECT * FROM obs_usertypes ORDER BY ut_order, ut_id");
-    while ($query && ($row = mysqli_fetch_assoc($query))) {
+    $order = 0;
+    foreach (getNationalUsertypesList() as $type) {
+        if (!is_array($type) || !isset($type['utid'])) {
+            continue;
+        }
+        $id       = intval($type['utid']);
+        $order++;
+        $disabled = !empty($type['utdisable']) || (isset($local[$id]) && !empty($local[$id]['ut_disabled']));
         $usertype = array(
-            'utid'     => intval($row['ut_id']),
+            'utid'     => $id,
+            'utname'   => (string) $type['utname'],
+            'utorder'  => $order,
+            'utcustom' => false,
+        );
+        if (isset($type['utname_en_US']) && (string) $type['utname_en_US'] !== '') {
+            $usertype['utname_en_US'] = (string) $type['utname_en_US'];
+        }
+        if ($disabled) {
+            $usertype['utdisable'] = true;
+        }
+        if ($default_ut > 0 && $id === $default_ut && !$disabled) {
+            $usertype['utdefault'] = true;
+        }
+        $out_sub  = array();
+        $subtypes = (isset($type['utsubtypes']) && is_array($type['utsubtypes'])) ? $type['utsubtypes'] : array();
+        foreach ($subtypes as $sub) {
+            if (!is_array($sub) || !isset($sub['stid'])) {
+                continue;
+            }
+            $sid   = intval($sub['stid']);
+            $entry = array('stid' => $sid, 'stname' => (string) $sub['stname']);
+            if (isset($sub['stname_en_US']) && (string) $sub['stname_en_US'] !== '') {
+                $entry['stname_en_US'] = (string) $sub['stname_en_US'];
+            }
+            if (!empty($sub['stdisable']) || isset($sub_off[$sid])) {
+                $entry['stdisable'] = true;
+            }
+            $out_sub[] = $entry;
+        }
+        if (count($out_sub) > 0) {
+            $usertype['utsubtypes'] = $out_sub;
+        }
+        $list[] = $usertype;
+        unset($local[$id]);
+    }
+    // Legacy types propres to the instance (created before 0.0.43), still listed
+    foreach ($local as $id => $row) {
+        if (empty($row['ut_custom'])) {
+            continue; // a disable override row with no matching national type: ignored
+        }
+        $order++;
+        $usertype = array(
+            'utid'     => intval($id),
             'utname'   => (string) $row['ut_name'],
-            'utorder'  => intval($row['ut_order']),
-            'utcustom' => ((int) $row['ut_custom']) === 1,
+            'utorder'  => $order,
+            'utcustom' => true,
         );
         if ((string) $row['ut_name_en'] !== '') {
             $usertype['utname_en_US'] = (string) $row['ut_name_en'];
         }
-        if ((int) $row['ut_disabled'] === 1) {
+        if (!empty($row['ut_disabled'])) {
             $usertype['utdisable'] = true;
-        }
-        // Default flag only on an active type (a disabled default is never pre-checked)
-        if ($default_ut > 0 && intval($row['ut_id']) === $default_ut && (int) $row['ut_disabled'] !== 1) {
+        } elseif ($default_ut > 0 && intval($id) === $default_ut) {
             $usertype['utdefault'] = true;
         }
         $list[] = $usertype;
@@ -500,23 +582,74 @@ function getUsertypesList()
 /* Ids of the user types active for this instance (not disabled), ordered. */
 function usertype_active_ids($db)
 {
+    $ids = array();
+    foreach (getUsertypesList() as $type) {
+        if (empty($type['utdisable'])) {
+            $ids[] = intval($type['utid']);
+        }
+    }
+    return $ids;
+}
+
+/* stid => utid for the active subtypes of active types (to validate an observation / the admin). */
+function usersubtype_active_map($db)
+{
+    $map = array();
+    foreach (getUsertypesList() as $type) {
+        if (!empty($type['utdisable']) || empty($type['utsubtypes'])) {
+            continue;
+        }
+        foreach ($type['utsubtypes'] as $sub) {
+            if (empty($sub['stdisable'])) {
+                $map[intval($sub['stid'])] = intval($type['utid']);
+            }
+        }
+    }
+    return $map;
+}
+
+/*
+ * User types allowed for a category (#382, since 0.0.43): list of utid, empty = all allowed.
+ * National categories: from catusertypes of the national list. Categories propres to the instance:
+ * from obs_category_usertypes (set in the admin).
+ */
+function category_allowed_usertypes($db, $catid)
+{
+    $catid = intval($catid);
+    foreach (getNationalCategoriesList() as $category) {
+        if (is_array($category) && isset($category['catid']) && intval($category['catid']) === $catid) {
+            if (isset($category['catusertypes']) && is_array($category['catusertypes'])) {
+                return array_values(array_unique(array_map('intval', $category['catusertypes'])));
+            }
+            return array();
+        }
+    }
     $ids   = array();
-    $query = mysqli_query($db, "SELECT ut_id FROM obs_usertypes WHERE ut_disabled = 0 ORDER BY ut_order, ut_id");
+    $query = mysqli_query($db, "SELECT ut_id FROM obs_category_usertypes WHERE cat_id = " . $catid);
     while ($query && ($row = mysqli_fetch_assoc($query))) {
         $ids[] = intval($row['ut_id']);
     }
     return $ids;
 }
 
-/* User type ids of one observation (join table), ordered by the type order. */
+/* User type ids of one observation (join table), ordered by id. */
 function usertypes_of_observation($db, $obsid)
 {
     $ids   = array();
-    $query = mysqli_query($db, "SELECT ou.ut_id FROM obs_observation_usertypes ou
-                                LEFT JOIN obs_usertypes u ON u.ut_id = ou.ut_id
-                                WHERE ou.obs_id = " . intval($obsid) . " ORDER BY u.ut_order, ou.ut_id");
+    $query = mysqli_query($db, "SELECT ut_id FROM obs_observation_usertypes WHERE obs_id = " . intval($obsid) . " ORDER BY ut_id");
     while ($query && ($row = mysqli_fetch_assoc($query))) {
         $ids[] = intval($row['ut_id']);
+    }
+    return $ids;
+}
+
+/* Subtype ids of one observation (#382 subtypes, join table), since 0.0.43. */
+function usersubtypes_of_observation($db, $obsid)
+{
+    $ids   = array();
+    $query = mysqli_query($db, "SELECT st_id FROM obs_observation_usersubtypes WHERE obs_id = " . intval($obsid) . " ORDER BY st_id");
+    while ($query && ($row = mysqli_fetch_assoc($query))) {
+        $ids[] = intval($row['st_id']);
     }
     return $ids;
 }
@@ -533,6 +666,23 @@ function set_usertypes_of_observation($db, $obsid, $ids)
     foreach (array_unique(array_map('intval', (array) $ids)) as $utid) {
         if (in_array($utid, $active, true)) {
             mysqli_query($db, "INSERT IGNORE INTO obs_observation_usertypes (obs_id, ut_id) VALUES (" . $obsid . ", " . intval($utid) . ")");
+        }
+    }
+}
+
+/*
+ * Replace the subtypes of an observation by the given ids. A subtype is kept only if it is active
+ * and its parent type is among the given (active) type ids. Used by create_issue and the admin.
+ */
+function set_usersubtypes_of_observation($db, $obsid, $subtype_ids, $type_ids)
+{
+    $obsid = intval($obsid);
+    $map   = usersubtype_active_map($db); // stid => utid (active)
+    $types = array_map('intval', (array) $type_ids);
+    mysqli_query($db, "DELETE FROM obs_observation_usersubtypes WHERE obs_id = " . $obsid);
+    foreach (array_unique(array_map('intval', (array) $subtype_ids)) as $sid) {
+        if (isset($map[$sid]) && in_array($map[$sid], $types, true)) {
+            mysqli_query($db, "INSERT IGNORE INTO obs_observation_usersubtypes (obs_id, st_id) VALUES (" . $obsid . ", " . $sid . ")");
         }
     }
 }

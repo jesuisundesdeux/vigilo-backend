@@ -415,32 +415,36 @@ def main():
     check('category_map[1000]' in page and '{{categorie_code}}' in page, 'category correspondence in the webhook form')
     check('name="webhook_categories[]"' in page and 'name="webhook_cities[]"' in page, 'category and city filters in the webhook form')
 
-    # User types (#382): page, national list, add a type of the instance, default type, minimum of one active
+    # User types (#382, since 0.0.43): national list from vigilo-conf, disable/enable type and
+    # subtype, default type, minimum of one active type.
     def ut_action(query):
         _, _, page = admin.request('index.php?page=usertypes')
         return admin.request('index.php?page=usertypes' + query + '&csrf_token=' + admin.token(page))
     status, _, page = admin.request('index.php?page=usertypes')
     clean('usertypes page', status, page)
     check('Piéton' in page and 'Cycliste' in page and 'national</span>' in page, 'national user types listed')
-    check('id="usertypeModal"' in page and 'id="usertypeDeleteModal"' in page and 'name="ut_default"' in page, 'user type windows and default selector')
-    status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_save': '1', 'ut_id': '0',
-                                                                  'ut_name': 'Cavalier <b>x</b>', 'ut_name_en': 'Rider', 'ut_order': '5', 'ut_active': '1'})
-    clean('usertype add', status, page)
-    check('ajouté (n° 1000)' in page and 'Cavalier &lt;b&gt;x&lt;/b&gt;' in page, 'user type of the instance added')
+    check('En fauteuil roulant' in page and 'sous-type</span>' in page, 'subtypes listed')
+    check('id="usertypeDeleteModal"' in page and 'name="ut_default"' in page, 'delete window and default selector')
+    status, _, page = ut_action('&action=disable_sub&stid=101')
+    check('désactivé' in page, 'subtype disabled')
+    status, _, page = ut_action('&action=enable_sub&stid=101')
+    check('réactivé' in page, 'subtype re-enabled')
     status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_default_save': '1', 'ut_default': '1'})
     check("Type d'usager par défaut" in page or "Type d&#039;usager par défaut" in page, 'default user type saved')
     status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_default_save': '1', 'ut_default': '999999'})
     check("Choisir un type d'usager actif" in page or "Choisir un type d&#039;usager actif" in page, 'default user type: an active type required')
-    # Minimum of one active type: disable all nationals, then disabling the last active one is refused
-    for utid in (1, 2, 3, 4):
+    status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_default_save': '1', 'ut_default': '0'})
+    check('aucun</strong>' in page, 'default user type can be cleared (Aucun)')
+    # Minimum of one active type: disable all but one, then the last active one can not be disabled
+    for utid in (1, 2):
         ut_action('&action=disable&utid=%d' % utid)
-    status, _, page = ut_action('&action=disable&utid=1000')
+    status, _, page = ut_action('&action=disable&utid=4')
     check('au moins un' in page, 'last active user type can not be disabled')
-    for utid in (1, 2, 3, 4):
+    for utid in (1, 2):
         ut_action('&action=enable&utid=%d' % utid)
-    status, _, page = admin.request('index.php?page=usertypes', {'csrf_token': admin.token(page), 'usertype_delete': '1', 'ut_id': '1000'})
-    clean('usertype delete', status, page)
-    check('supprimé' in page, 'user type of the instance deleted')
+    # Per-category user-type restriction (custom category): window present, save on a custom category
+    status, _, page = admin.request('index.php?page=categories')
+    check('id="categoryUsertypesModal"' in page, 'category user-types window present')
 
     # Default end date per category (#383): save a mode + delay on a national category, reject a zero delay
     status, _, page = admin.request('index.php?page=categories')

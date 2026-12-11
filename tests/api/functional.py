@@ -1624,11 +1624,19 @@ class T18UserTypes(unittest.TestCase):
 
     def tearDown(self):
         sql("DELETE FROM obs_observation_usertypes")
+        sql("DELETE FROM obs_observation_usersubtypes")
+        sql("DELETE FROM obs_usersubtypes")
         sql("UPDATE obs_usertypes SET ut_disabled = 0")
         sql("DELETE FROM obs_config WHERE config_param = 'vigilo_usertype_default'")
 
     def usertypes_of(self, token):
         out = sql("SELECT GROUP_CONCAT(o.ut_id ORDER BY o.ut_id) FROM obs_observation_usertypes o "
+                  "JOIN obs_list l ON l.obs_id = o.obs_id WHERE l.obs_token = '%s'" % token)
+        out = out.splitlines()[-1] if out else ''
+        return [int(x) for x in out.split(',') if x not in ('', 'NULL')]
+
+    def subtypes_of(self, token):
+        out = sql("SELECT GROUP_CONCAT(o.st_id ORDER BY o.st_id) FROM obs_observation_usersubtypes o "
                   "JOIN obs_list l ON l.obs_id = o.obs_id WHERE l.obs_token = '%s'" % token)
         out = out.splitlines()[-1] if out else ''
         return [int(x) for x in out.split(',') if x not in ('', 'NULL')]
@@ -1641,7 +1649,7 @@ class T18UserTypes(unittest.TestCase):
         self.assertEqual(types[1]['utname'], 'Piéton')
         self.assertEqual(types[1]['utname_en_US'], 'Pedestrian')
         self.assertFalse(types[1].get('utdisable', False))
-        self.assertEqual(sorted(types), [1, 2, 3, 4])
+        self.assertEqual(sorted(types), [1, 2, 4])
         for t in types.values():
             self.assertNotIn('utdefault', t, 'no default configured: flag absent')
 
@@ -1656,12 +1664,12 @@ class T18UserTypes(unittest.TestCase):
         self.assertNotIn('utdefault', types[2], 'disabled default is not flagged')
 
     def test_create_with_usertypes(self):
-        token = create(usertypes='1,3').json()['token']
-        self.assertEqual(self.usertypes_of(token), [1, 3])
+        token = create(usertypes='1,2').json()['token']
+        self.assertEqual(self.usertypes_of(token), [1, 2])
 
     def test_create_ignores_disabled_or_unknown(self):
-        sql("UPDATE obs_usertypes SET ut_disabled = 1 WHERE ut_id = 3")
-        token = create(usertypes='1,3,999').json()['token']
+        sql("UPDATE obs_usertypes SET ut_disabled = 1 WHERE ut_id = 2")
+        token = create(usertypes='1,2,999').json()['token']
         self.assertEqual(self.usertypes_of(token), [1], 'disabled and unknown ids dropped')
 
     def test_legacy_create_leaves_empty(self):
@@ -1679,7 +1687,7 @@ class T18UserTypes(unittest.TestCase):
         self.assertEqual(r.json()['error']['code'], 'USERTYPEREQUIRED')
 
     def test_single_active_assigned_automatically(self):
-        sql("UPDATE obs_usertypes SET ut_disabled = 1 WHERE ut_id IN (2, 3, 4)")
+        sql("UPDATE obs_usertypes SET ut_disabled = 1 WHERE ut_id IN (2, 4)")
         token = create(usertypes='').json()['token']
         self.assertEqual(self.usertypes_of(token), [1], 'the single active type is assigned even if the field is empty')
 
@@ -1687,11 +1695,80 @@ class T18UserTypes(unittest.TestCase):
         obsid = sql("SELECT obs_id FROM obs_list WHERE obs_token = 'TOKA0001'").splitlines()[-1]
         sql("INSERT INTO obs_observation_usertypes (obs_id, ut_id) VALUES (%s, 1)" % obsid)
         self.assertIn('TOKA0001', issue_tokens({'ut': '1'}))
-        self.assertNotIn('TOKA0001', issue_tokens({'ut': '3'}), 'filtered out when it has no such type')
+        self.assertNotIn('TOKA0001', issue_tokens({'ut': '2'}), 'filtered out when it has no such type')
 
     def test_usertypes_in_get_issues(self):
         issue = [i for i in call('get_issues.php').json() if i['token'] == 'TOKA0001']
-        self.assertTrue(issue and 'usertypes' in issue[0] and 'end_estimated' in issue[0])
+        self.assertTrue(issue and 'usertypes' in issue[0] and 'usersubtypes' in issue[0] and 'end_estimated' in issue[0])
+
+    # Subtypes (#382, since 0.0.43): national list from vigilo-conf, chosen per observation
+    def test_get_usertypes_subtypes(self):
+        types = {t['utid']: t for t in call('get_usertypes.php').json()}
+        subs = {s['stid']: s for s in types[1].get('utsubtypes', [])}
+        self.assertIn(101, subs)
+        self.assertEqual(subs[101]['stname'], 'En fauteuil roulant')
+        self.assertEqual(subs[101]['stname_en_US'], 'Wheelchair user')
+        self.assertFalse(subs[101].get('stdisable', False))
+        self.assertNotIn('utsubtypes', types[2], 'a type without subtype (Cycliste) carries none')
+
+    def test_disabled_subtype_flagged(self):
+        sql("INSERT INTO obs_usersubtypes (st_id, ut_id, st_disabled) VALUES (101, 1, 1)")
+        types = {t['utid']: t for t in call('get_usertypes.php').json()}
+        subs = {s['stid']: s for s in types[1]['utsubtypes']}
+        self.assertTrue(subs[101].get('stdisable'), 'subtype disabled by the instance is flagged')
+
+    def test_create_with_subtypes(self):
+        token = create(usertypes='1', usersubtypes='101,103').json()['token']
+        self.assertEqual(self.usertypes_of(token), [1])
+        self.assertEqual(self.subtypes_of(token), [101, 103])
+        issue = [i for i in call('get_issues.php').json() if i['token'] == token][0]
+        self.assertEqual(sorted(issue['usersubtypes']), [101, 103])
+
+    def test_subtype_rejected_wrong_parent(self):
+        r = create(usertypes='2', usersubtypes='101')  # subtype 101 belongs to type 1, not 2
+        self.assertEqual(r.status, 400)
+        self.assertEqual(r.json()['error']['code'], 'USERSUBTYPENOTALLOWED')
+
+    def test_subtype_unknown_dropped(self):
+        token = create(usertypes='1', usersubtypes='101,999').json()['token']
+        self.assertEqual(self.subtypes_of(token), [101], 'unknown subtype dropped silently')
+
+
+class T20CategoryUsertypes(unittest.TestCase):
+    """Category <-> user types constraint (#382, 0.0.43): get_categories, create_issue validation."""
+
+    def setUp(self):
+        sql("INSERT INTO obs_categories (cat_id, cat_custom, cat_disabled, cat_name, cat_color, cat_resolvable) "
+            "VALUES (1000, 1, 0, 'Spécifique cycliste', '#e67e22', 1) ON DUPLICATE KEY UPDATE cat_disabled = 0")
+        sql("DELETE FROM obs_category_usertypes")
+        sql("INSERT INTO obs_category_usertypes (cat_id, ut_id) VALUES (1000, 2)")
+
+    def tearDown(self):
+        sql("DELETE FROM obs_category_usertypes")
+        sql("DELETE FROM obs_categories")
+        sql("DELETE FROM obs_observation_usertypes")
+        sql("DELETE FROM obs_observation_usersubtypes")
+
+    def test_get_categories_exposes_catusertypes(self):
+        cats = {c['catid']: c for c in call('get_categories.php').json()}
+        self.assertEqual(cats[1000].get('catusertypes'), [2], 'custom category restriction exposed')
+        self.assertNotIn('catusertypes', cats[3], 'national category without restriction: field absent')
+
+    def test_create_rejects_disallowed_type(self):
+        r = create(categorie='1000', usertypes='1')  # category allows only type 2
+        self.assertEqual(r.status, 400)
+        self.assertEqual(r.json()['error']['code'], 'USERTYPENOTALLOWED')
+
+    def test_create_allows_allowed_type(self):
+        r = create(categorie='1000', usertypes='2')
+        self.assertEqual(r.status, 200, r.text)
+
+    def test_single_allowed_type_assigned_automatically(self):
+        # Restricted to one type: an empty field is auto-assigned even with several active types
+        token = create(categorie='1000', usertypes='').json()['token']
+        out = sql("SELECT GROUP_CONCAT(o.ut_id) FROM obs_observation_usertypes o "
+                  "JOIN obs_list l ON l.obs_id = o.obs_id WHERE l.obs_token = '%s'" % token).splitlines()[-1]
+        self.assertEqual(out, '2')
 
 
 class T19EndDate(unittest.TestCase):
