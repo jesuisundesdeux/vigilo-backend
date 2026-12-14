@@ -1718,9 +1718,12 @@ class T18UserTypes(unittest.TestCase):
         self.assertTrue(subs[101].get('stdisable'), 'subtype disabled by the instance is flagged')
 
     def test_create_with_subtypes(self):
-        token = create(usertypes='1', usersubtypes='101,103').json()['token']
+        r = create(usertypes='1', usersubtypes='101,103')
+        token, secret = r.json()['token'], r.json()['secretid']
         self.assertEqual(self.usertypes_of(token), [1])
         self.assertEqual(self.subtypes_of(token), [101, 103])
+        # get_issues.php lists observations that have a photo: add one first
+        call('add_image.php', {'token': token, 'secretid': secret}, raw=PHOTO)
         issue = [i for i in call('get_issues.php').json() if i['token'] == token][0]
         self.assertEqual(sorted(issue['usersubtypes']), [101, 103])
 
