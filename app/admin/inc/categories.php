@@ -41,6 +41,30 @@ if (!function_exists('category_color')) {
     }
 }
 
+/* Human label for an estimated-end-date default (#383) */
+if (!function_exists('enddate_label')) {
+    function enddate_label($mode, $days)
+    {
+        if ($mode === 'obs') {
+            return 'Date d\'observation + ' . intval($days) . ' jour(s)';
+        }
+        if ($mode === 'pub') {
+            return 'Date de publication + ' . intval($days) . ' jour(s)';
+        }
+        return 'Aucune';
+    }
+}
+
+/* data-fill for the end-date modal from an obs_categories row (or null) */
+if (!function_exists('category_enddate_fill')) {
+    function category_enddate_fill($catid, $row)
+    {
+        $mode = (is_array($row) && isset($row['cat_enddate_mode']) && in_array($row['cat_enddate_mode'], array('obs', 'pub'), true)) ? $row['cat_enddate_mode'] : 'none';
+        $days = (is_array($row) && isset($row['cat_enddate_days'])) ? intval($row['cat_enddate_days']) : 0;
+        return array('cat_id' => intval($catid), 'enddate_mode' => $mode, 'enddate_days' => $days);
+    }
+}
+
 $national = array();
 foreach (getNationalCategoriesList() as $category) {
     if (is_array($category) && isset($category['catid'])) {
@@ -200,6 +224,30 @@ if (isset($_POST['category_enddate_save'])) {
     }
 }
 
+/* Allowed user types of a category of the instance (#382, since 0.0.43): list of ut_id, none = all */
+if (isset($_POST['category_usertypes_save'])) {
+    $catid = isset($_POST['cat_id']) ? intval($_POST['cat_id']) : 0;
+    $active_ut = usertype_active_ids($db);
+    $chosen    = array();
+    if (isset($_POST['cat_usertypes']) && is_array($_POST['cat_usertypes'])) {
+        foreach ($_POST['cat_usertypes'] as $v) {
+            if (is_numeric($v) && in_array(intval($v), $active_ut, true)) {
+                $chosen[intval($v)] = true;
+            }
+        }
+    }
+    if (!isset($local[$catid]) || !$local[$catid]['cat_custom']) {
+        $messages[] = array('warning', 'Catégorie <strong>#' . $catid . '</strong> introuvable (seules les catégories de l\'instance ont des types réglables ici ; les catégories nationales se règlent dans vigilo-conf).');
+    } else {
+        mysqli_query($db, "DELETE FROM obs_category_usertypes WHERE cat_id = " . $catid);
+        foreach (array_keys($chosen) as $utid) {
+            mysqli_query($db, "INSERT IGNORE INTO obs_category_usertypes (cat_id, ut_id) VALUES (" . $catid . ", " . intval($utid) . ")");
+        }
+        audit_log('category_usertypes', 'category:' . $catid, array('usertypes' => array_keys($chosen)));
+        $messages[] = array('success', 'Types d\'usager de <strong>' . h($local[$catid]['cat_name']) . '</strong> enregistrés (' . (count($chosen) > 0 ? count($chosen) . ' type(s)' : 'tous') . ').');
+    }
+}
+
 foreach ($messages as $message) {
     // Messages are built above from escaped / integer values only
     echo '<div class="alert alert-' . h($message[0]) . '" role="alert">' . $message[1] . '</div>';
@@ -211,6 +259,19 @@ while ($query && ($row = mysqli_fetch_assoc($query))) {
     $counts[intval($row['obs_categorie'])] = intval($row['nb']);
 }
 $custom = array_filter($local, function ($row) { return (bool) $row['cat_custom']; });
+
+// Active user types (for the per-category restriction modal) and the current restriction of each category
+$active_usertypes = array();
+foreach (getUsertypesList() as $ut) {
+    if (empty($ut['utdisable'])) {
+        $active_usertypes[intval($ut['utid'])] = (string) $ut['utname'];
+    }
+}
+$cat_usertypes = array();
+$query = mysqli_query($db, "SELECT cat_id, ut_id FROM obs_category_usertypes ORDER BY cat_id, ut_id");
+while ($query && ($row = mysqli_fetch_assoc($query))) {
+    $cat_usertypes[intval($row['cat_id'])][] = intval($row['ut_id']);
+}
 ?>
 <p class="text-body-secondary small">
   Les catégories nationales sont communes à toutes les instances (<a href="https://github.com/jesuisundesdeux/vigilo-conf/blob/main/main/categorielist.json" target="_blank" rel="noopener noreferrer">vigilo-conf</a>).
@@ -242,7 +303,11 @@ $custom = array_filter($local, function ($row) { return (bool) $row['cat_custom'
             <?php } else { ?><span class="badge text-bg-success">Active</span><?php } ?>
           </td>
           <td class="text-end text-nowrap">
-            <?php if (!$national_off && !$local_off) { ?>
+            <?php if (!$national_off && !$local_off) {
+                $ed = category_enddate_fill($catid, isset($local[$catid]) ? $local[$catid] : null); ?>
+              <button class="btn btn-sm <?= $ed['enddate_mode'] === 'none' ? 'btn-outline-secondary' : 'btn-outline-primary' ?>" type="button"
+                      data-bs-toggle="modal" data-bs-target="#categoryEnddateModal" title="Date de fin estimée par défaut : <?= h(enddate_label($ed['enddate_mode'], $ed['enddate_days'])) ?>"
+                      data-title="Date de fin par défaut — <?= h($category['catname']) ?>" data-fill="<?= h(json_encode($ed)) ?>"><i class="bi bi-calendar-check"></i><span class="d-none d-lg-inline"> <?= $ed['enddate_mode'] === 'none' ? 'Date de fin' : h(enddate_label($ed['enddate_mode'], $ed['enddate_days'])) ?></span></button>
               <a class="btn btn-sm btn-outline-warning" href="<?= h($self_url) ?>&amp;action=disable&amp;catid=<?= intval($catid) ?><?= h(csrf_query()) ?>">Désactiver</a>
             <?php } elseif ($local_off) { ?>
               <a class="btn btn-sm btn-outline-success" href="<?= h($self_url) ?>&amp;action=enable&amp;catid=<?= intval($catid) ?><?= h(csrf_query()) ?>">Réactiver</a>
@@ -282,6 +347,16 @@ $custom = array_filter($local, function ($row) { return (bool) $row['cat_custom'
           <td class="d-none d-md-table-cell"><?= isset($counts[$catid]) ? intval($counts[$catid]) : 0 ?></td>
           <td><?= $row['cat_disabled'] ? '<span class="badge text-bg-warning">Désactivée</span>' : '<span class="badge text-bg-success">Active</span>' ?></td>
           <td class="text-end text-nowrap">
+            <?php if (!$row['cat_disabled']) {
+                $ed     = category_enddate_fill($catid, $row);
+                $ut_sel = isset($cat_usertypes[$catid]) ? $cat_usertypes[$catid] : array(); ?>
+              <button class="btn btn-sm <?= $ed['enddate_mode'] === 'none' ? 'btn-outline-secondary' : 'btn-outline-primary' ?>" type="button"
+                      data-bs-toggle="modal" data-bs-target="#categoryEnddateModal" title="Date de fin estimée par défaut : <?= h(enddate_label($ed['enddate_mode'], $ed['enddate_days'])) ?>"
+                      data-title="Date de fin par défaut — <?= h($row['cat_name']) ?>" data-fill="<?= h(json_encode($ed)) ?>"><i class="bi bi-calendar-check"></i><span class="visually-hidden">Date de fin estimée</span></button>
+              <button class="btn btn-sm <?= count($ut_sel) > 0 ? 'btn-outline-primary' : 'btn-outline-secondary' ?>" type="button"
+                      data-bs-toggle="modal" data-bs-target="#categoryUsertypesModal" title="Types d'usager concernés<?= count($ut_sel) > 0 ? ' : ' . intval(count($ut_sel)) . ' sélectionné(s)' : ' : tous' ?>"
+                      data-title="Types d'usager — <?= h($row['cat_name']) ?>" data-fill="<?= h(json_encode(array('cat_id' => intval($catid), 'ut_selected' => array_values($ut_sel)))) ?>"><i class="bi bi-person-walking"></i><span class="visually-hidden">Types d'usager</span></button>
+            <?php } ?>
             <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#categoryModal"
                     data-title="Modifier la catégorie n° <?= intval($catid) ?>" data-fill="<?= h(json_encode($fill)) ?>"><i class="bi bi-pencil"></i><span class="d-none d-lg-inline"> Modifier</span></button>
             <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#categoryDeleteModal" title="Supprimer"
@@ -303,60 +378,6 @@ $custom = array_filter($local, function ($row) { return (bool) $row['cat_custom'
   </div>
 </div>
 
-<?php
-/* Human label for an estimated-end-date default */
-if (!function_exists('enddate_label')) {
-    function enddate_label($mode, $days)
-    {
-        if ($mode === 'obs') {
-            return 'Date d\'observation + ' . intval($days) . ' jour(s)';
-        }
-        if ($mode === 'pub') {
-            return 'Date de publication + ' . intval($days) . ' jour(s)';
-        }
-        return 'Aucune';
-    }
-}
-$enddate_categories = array();
-foreach (getCategoriesList() as $category) {
-    if (isset($category['catid']) && empty($category['catdisable'])) {
-        $cid = intval($category['catid']);
-        $enddate_categories[$cid] = array(
-            'name'  => (string) $category['catname'],
-            'color' => category_color(isset($category['catcolor']) ? $category['catcolor'] : ''),
-            'mode'  => (isset($local[$cid]['cat_enddate_mode']) && in_array($local[$cid]['cat_enddate_mode'], array('obs', 'pub'), true)) ? $local[$cid]['cat_enddate_mode'] : 'none',
-            'days'  => isset($local[$cid]['cat_enddate_days']) ? intval($local[$cid]['cat_enddate_days']) : 0,
-        );
-    }
-}
-?>
-<div class="card shadow-sm mb-4">
-  <div class="card-header fw-semibold"><i class="bi bi-calendar-check"></i> Date de fin estimée par défaut</div>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle table-admin table-stack-md mb-0">
-      <thead><tr><th scope="col">Catégorie</th><th scope="col">Date de fin par défaut</th><th scope="col"></th></tr></thead>
-      <tbody>
-      <?php foreach ($enddate_categories as $cid => $cat) {
-          $fill = array('cat_id' => $cid, 'enddate_mode' => $cat['mode'], 'enddate_days' => $cat['days']); ?>
-        <tr>
-          <td><span class="d-inline-block rounded-circle me-2 align-middle" style="width: .8rem; height: .8rem; background: <?= h($cat['color']) ?>;"></span><?= h($cat['name']) ?></td>
-          <td><?= $cat['mode'] === 'none' ? '<span class="text-body-secondary">Aucune</span>' : h(enddate_label($cat['mode'], $cat['days'])) ?></td>
-          <td class="text-end text-nowrap">
-            <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#categoryEnddateModal"
-                    data-title="Date de fin par défaut — <?= h($cat['name']) ?>" data-fill="<?= h(json_encode($fill)) ?>"><i class="bi bi-pencil"></i><span class="d-none d-lg-inline"> Modifier</span></button>
-          </td>
-        </tr>
-      <?php } ?>
-      </tbody>
-    </table>
-  </div>
-  <div class="card-body small text-body-secondary">
-    Quand une observation est créée sans date de fin, cette valeur par défaut s'applique selon sa catégorie : aucune, un
-    délai à partir de la date d'observation, ou à partir de la date de publication (appliqué à l'approbation). L'administrateur
-    peut toujours saisir ou corriger la date d'une observation.
-  </div>
-</div>
-
 <div class="modal fade" id="categoryEnddateModal" tabindex="-1" aria-labelledby="categoryEnddateModalTitle" aria-hidden="true">
   <div class="modal-dialog">
     <form class="modal-content" method="POST" action="<?= h($self_url) ?>">
@@ -368,6 +389,13 @@ foreach (getCategoriesList() as $category) {
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
       </div>
       <div class="modal-body">
+        <p class="small text-body-secondary">
+          Quand une observation est créée sans date de fin, cette valeur par défaut s'applique selon sa catégorie :
+          aucune, un délai à partir de la date d'observation, ou à partir de la date de publication (appliqué à
+          l'approbation). Dans l'éditeur web, le champ « date de fin » est masqué si aucune catégorie n'a de date par
+          défaut ; sinon il est pré-rempli pour les catégories qui en ont une, et grisé pour les autres. L'administrateur
+          peut toujours saisir ou corriger la date d'une observation.
+        </p>
         <div class="mb-3">
           <label class="form-label" for="enddate_mode">Mode</label>
           <select class="form-select" id="enddate_mode" name="enddate_mode">
@@ -403,6 +431,51 @@ foreach (getCategoriesList() as $category) {
     mode.addEventListener('change', sync);
     form.addEventListener('vigilo:filled', sync);
     sync();
+  })();
+</script>
+
+<div class="modal fade" id="categoryUsertypesModal" tabindex="-1" aria-labelledby="categoryUsertypesModalTitle" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="POST" action="<?= h($self_url) ?>">
+      <?= csrf_field() ?>
+      <input type="hidden" name="category_usertypes_save" value="1" />
+      <input type="hidden" name="cat_id" value="0" />
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="categoryUsertypesModalTitle">Types d'usager concernés</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-body-secondary">
+          Cochez les types d'usager concernés par cette catégorie. Si aucun n'est coché, <strong>tous</strong> les types
+          sont proposés. Dans l'application, le choix de la catégorie met à jour la liste des types ; l'API refuse un
+          type non autorisé. Les catégories nationales se règlent dans vigilo-conf (<code>catusertypes</code>).
+        </p>
+        <?php if (empty($active_usertypes)) { ?>
+          <p class="text-body-secondary mb-0">Aucun type d'usager actif.</p>
+        <?php } else { foreach ($active_usertypes as $utid => $utname) { ?>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="cat_usertypes[]" value="<?= intval($utid) ?>" id="cat_ut_<?= intval($utid) ?>" data-cat-usertype="<?= intval($utid) ?>" />
+            <label class="form-check-label" for="cat_ut_<?= intval($utid) ?>"><?= h($utname) ?></label>
+          </div>
+        <?php } } ?>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Enregistrer</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+  (function () {
+    var form = document.querySelector('#categoryUsertypesModal form');
+    if (!form) { return; }
+    form.addEventListener('vigilo:filled', function (event) {
+      var selected = (event.detail && event.detail.ut_selected) || [];
+      form.querySelectorAll('[data-cat-usertype]').forEach(function (el) {
+        el.checked = selected.map(String).indexOf(el.getAttribute('data-cat-usertype')) >= 0;
+      });
+    });
   })();
 </script>
 
