@@ -81,6 +81,7 @@ foreach (array('VIGILO_CONF_URL' => VIGILO_CONF_DEFAULT_URL, 'VIGILO_WEBAPP_URL'
 $config['VIGILO_CONF_URL']   = rtrim($config['VIGILO_CONF_URL'], '/');
 $config['VIGILO_WEBAPP_URL'] = rtrim($config['VIGILO_WEBAPP_URL'], '/') . '/';
 $config['CATEGORIES_NATIONAL_URL'] = $config['VIGILO_CONF_URL'] . "/categorielist.json";
+$config['USERTYPES_NATIONAL_URL']  = $config['VIGILO_CONF_URL'] . "/usertypelist.json";
 
 date_default_timezone_set($config['VIGILO_TIMEZONE']);
 mysqli_set_charset($db, $config['MYSQL_CHARSET']);
