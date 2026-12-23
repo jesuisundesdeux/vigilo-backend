@@ -41,6 +41,7 @@ $route_labels = array(
     'approve.php'          => 'Modération (publication)',
     'delete.php'           => 'Suppression',
     'acl.php'              => 'Clé / droits',
+    'get_resolutions.php'  => 'Suivi d\'une observation',
 );
 
 // Range: last N days (instance timezone), or everything

@@ -21,6 +21,28 @@
     }
   }, true);
 
+  /*
+   * Action links (csrf_query() in PHP: "&_post=1"): sent as a POST with the token of the session,
+   * so that no address changes anything by itself.
+   */
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest('a[href*="_post=1"]');
+    if (!link || event.defaultPrevented) {
+      return;
+    }
+    event.preventDefault();
+    var form = document.createElement('form');
+    form.method = 'POST';
+    form.action = link.href;
+    form.hidden = true;
+    var input = document.createElement('input');
+    input.name = 'csrf_token';
+    input.value = document.querySelector('meta[name="csrf-token"]').content;
+    form.appendChild(input);
+    document.body.appendChild(form);
+    form.submit();
+  });
+
   // Photos: open in the photo window instead of a new tab (<a href="photo.php..." data-photo>)
   var photoModal = document.getElementById('photoModal');
   document.addEventListener('click', function (event) {
@@ -321,6 +343,16 @@
     };
     box.addEventListener('change', update);
     update();
+  });
+
+  // QR code of a text: <div data-qrcode="..."> (page Double authentification)
+  document.querySelectorAll('[data-qrcode]').forEach(function (el) {
+    if (window.qrcode) {
+      var qr = window.qrcode(0, 'M');
+      qr.addData(el.getAttribute('data-qrcode'));
+      qr.make();
+      el.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 20, scalable: false });
+    }
   });
 
   // Bootstrap tooltips

@@ -69,7 +69,7 @@ $instance_name = isset($config['VIGILO_NAME']) && $config['VIGILO_NAME'] !== '' 
     <link rel="icon" href="vigilo.png">
     <link href="assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link href="assets/admin.css?v=<?= intval(@filemtime(__DIR__ . '/assets/admin.css')) ?>" rel="stylesheet">
-    <script>
+    <script nonce="<?= h(csp_nonce()) ?>">
       (function () {
         var stored = null;
         try { stored = localStorage.getItem('vigilo-admin-theme'); } catch (e) {}

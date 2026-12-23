@@ -1,11 +1,11 @@
 {
   "delete_bad_secret": {
-    "why": "delete.php used $config before loading it: on servers that display PHP notices, the JSON was prefixed with an HTML notice. The response is now plain JSON (same status and content).",
+    "why": "delete.php used $config before loading it: on servers that display PHP notices, the JSON was prefixed with an HTML notice. The response is now plain JSON (same status). Since 0.0.44 the message no longer repeats the secretid that was sent.",
     "now": {
       "body": {
         "error": {
           "code": "TOKENNOTPROVIDED",
-          "message": "Token : TOKA0008 and/or secretid : WRONG do not exist.",
+          "message": "Token : TOKA0008 and/or secretid do not exist.",
           "status": 400
         }
       },

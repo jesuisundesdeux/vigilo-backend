@@ -217,7 +217,7 @@ function problem_admin_resolve_observations($db, $problem, $plan, &$messages)
     };
     if ($plan['free']) {
         $token  = 'R_' . tokenGenerator(4);
-        $fields = array('resolution_token' => $token, 'resolution_secretid' => str_replace('.', '', uniqid('', true)),
+        $fields = array('resolution_token' => $token, 'resolution_secretid' => vigilo_secret_id(),
                         'resolution_app_version' => 'admin',
                         'resolution_comment' => mysqli_real_escape_string($db, vigilo_truncate('Problème résolu : ' . $problem['problem_title'], 255)),
                         'resolution_time' => $now, 'resolution_status' => 1);

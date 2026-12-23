@@ -1,0 +1,40 @@
+version: 2
+
+# Weekly updates, grouped; the actions are pinned to a commit
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "CI :"
+    groups:
+      github-actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Docker :"
+    groups:
+      docker:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /blur-server
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Docker :"
+    groups:
+      docker:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /blur-server
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Floutage :"
+    groups:
+      pip:
+        patterns: ["*"]

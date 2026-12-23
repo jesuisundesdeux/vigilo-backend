@@ -62,11 +62,7 @@ if ($type == "obs") {
     $approved = 1;
 }
 
-if (isset($_GET['key'])) {
-    $key = $_GET['key'];
-} else {
-    $key = NULL;
-}
+$key = vigilo_request_key();
 
 // No photo (not sent yet, or deleted): 404, the applications show their own placeholder
 if (!file_exists($filepath . $token . '.jpg')) {
@@ -77,7 +73,7 @@ $photo_path = $filepath . $token . '.jpg';
 
 // Signed link (webhooks to the moderators): the original photo until its expiry
 $signed = $type == "obs" && isset($_GET['exp'], $_GET['sig']) && photo_signed_valid($db, $token, $_GET['exp'], $_GET['sig']);
-if (getrole($key, $acls) == "admin" || getrole($key, $acls) == "moderator" || $approved == 1 || $signed) {
+if (getrole($key, $acls) == "admin" || getrole($key, $acls) == "moderator" || (isset($_GET['pkey']) && photo_pass_valid($db, $_GET['pkey'])) || $approved == 1 || $signed) {
     $photo = imagecreatefromjpeg($photo_path); // issue photo
     imagejpeg($photo);
 } else {

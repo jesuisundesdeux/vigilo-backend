@@ -30,11 +30,7 @@ header('Access-Control-Allow-Origin: *');
 
 $error_prefix = 'CREATE_ISSUE';
 
-if (isset($_GET['key'])) {
-    $key = $_GET['key'];
-} else {
-    $key = Null;
-}
+$key = vigilo_request_key();
 
 # First we need to know if it's an new issue or an update from an admin
 
@@ -71,7 +67,7 @@ if (!$update && getrole($key, $acls) != "admin" && getrole($key, $acls) != "mode
 # In all other cases generate secret and token
 if (!$update) {
     # Generate a unique ID
-    $secretid = str_replace('.', '', uniqid('', true));
+    $secretid = vigilo_secret_id();
     
     # Generate a unique token
     $token = tokenGenerator(4);

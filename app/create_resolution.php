@@ -31,11 +31,7 @@ header('Access-Control-Allow-Origin: *');
 
 $error_prefix = 'CREATE_RESOLUTION';
 
-if (isset($_GET['key'])) {
-    $key = $_GET['key'];
-} else {
-    $key = Null;
-}
+$key = vigilo_request_key();
 
 $update = 0;
 
@@ -57,7 +53,7 @@ if (isset($_POST['token']) AND !empty($_POST['token'])) {
 # FIXME : consider updates
 if (!$update) {
     # Generate a unique ID
-    $secretid = str_replace('.', '', uniqid('', true));
+    $secretid = vigilo_secret_id();
     
     # Generate a unique token
     $token = 'R_' . tokenGenerator(4);

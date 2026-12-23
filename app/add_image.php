@@ -21,6 +21,7 @@ $cwd = dirname(__FILE__);
 
 require_once("{$cwd}/includes/common.php");
 require_once("{$cwd}/includes/functions.php");
+require_once("{$cwd}/includes/security.php");
 require_once("{$cwd}/includes/images.php");
 require_once("{$cwd}/includes/blur.php");
 require_once("{$cwd}/includes/handle.php");
@@ -64,11 +65,8 @@ $token    = mysqli_real_escape_string($db, $token);
 $secretid = mysqli_real_escape_string($db, $secretid);
 
 
-if (isset($_GET['key'])) {
-    $key = $_GET['key'];
-} else {
-    $key = Null;
-}
+$key = vigilo_request_key();
+auth_guard($db, 'bad_secret', $error_prefix);
 $privileged = (getrole($key, $acls) == "admin" || getrole($key, $acls) == "moderator");
 
 if ($type == "obs") {
@@ -76,7 +74,8 @@ if ($type == "obs") {
     $filepath = $config['DATA_PATH'] . 'images/' . $filename . '.jpg';
     
     if (!isTokenWithSecretId($token, $secretid)) {
-        jsonError($error_prefix, "Token : " . $token . " and/or secretid : " . $secretid . " do not exist.", "TOKENNOTEXIST", 400);
+        auth_failed($db, 'bad_secret');
+        jsonError($error_prefix, "Token : " . $token . " and/or secretid do not exist.", "TOKENNOTEXIST", 400);
     }
 
     // Once a moderator approved the observation, its photo can not be replaced by
@@ -95,11 +94,19 @@ if ($type == "obs") {
     }
     
     if (!isResolutionTokenWithSecretId($token, $secretid)) {
-        jsonError($error_prefix, "ResolutionToken : " . $token . " and/or secretid : " . $secretid . " do not exist.", "RESOLTOKENNOTEXIST", 400);
+        auth_failed($db, 'bad_secret');
+        jsonError($error_prefix, "ResolutionToken : " . $token . " and/or secretid do not exist.", "RESOLTOKENNOTEXIST", 400);
     }
     
 } else {
     jsonError($error_prefix, "Missing token and/or secretid parameters.", "MISSINGARGUMENT", 400);
+}
+
+/* Optional limit (setting vigilo_ratelimit_photo, per IP and per 10 minutes, 0 = none) */
+$ratelimit = vigilo_config_int($db, 'vigilo_ratelimit_photo');
+if ($ratelimit > 0 && !$privileged && api_rate_limited($db, 'add_image', $ratelimit, 600)) {
+    header('Retry-After: 600');
+    jsonError($error_prefix, "Too many photos sent, please retry later", "RATELIMITED", 429);
 }
 
 /* Save the upload in a temporary file: the photo in place is only replaced by a valid image */
@@ -112,6 +119,9 @@ if ($image_written) {
         // deepcode ignore PT: $filename is sanitized with preg_replace
         unlink($filepath);
         jsonError($error_prefix, 'File type not supported : ', "FILETYPENOTSUPPORTED", 400);
+    } elseif (!photo_size_allowed($filepath, vigilo_config_int($db, 'vigilo_photo_max_megapixels'))) {
+        unlink($filepath);
+        jsonError($error_prefix, 'Image dimensions too large', 'PHOTOTOOLARGE', 400);
     } elseif (!isGoodImage($filepath)) {
         unlink($filepath);
         jsonError($error_prefix, 'File is corrupted', 'FILECORRUPTED', 500);

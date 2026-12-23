@@ -101,12 +101,120 @@ function parseAdminDateTime($date, $time)
 
 function getrole($privatekey, $acls)
 {
-    foreach ($acls as $key => $value) {
-        if (!empty($privatekey) && in_array($privatekey, $value)) {
-            return $key;
+    if (!is_string($privatekey) || $privatekey === '') {
+        return False;
+    }
+    foreach ($acls as $role => $stored_keys) {
+        foreach ($stored_keys as $stored) {
+            if (role_key_matches($privatekey, $stored)) {
+                return $role;
+            }
         }
     }
     return False;
+}
+
+/*
+ * API keys: only their SHA-256 is stored since 0.0.44 ("sha256:<hash>"; the keys are long and
+ * random, no slow hash needed). A key inserted by hand in clear text still works.
+ */
+define('VIGILO_KEY_PREFIX', 'sha256:');
+
+function role_key_hash($key)
+{
+    return VIGILO_KEY_PREFIX . hash('sha256', (string) $key);
+}
+
+/* First and last characters of a key, to recognize it in the admin */
+function role_key_hint($key)
+{
+    return strlen((string) $key) >= 20 ? substr($key, 0, 4) . '...' . substr($key, -4) : '';
+}
+
+function role_key_matches($key, $stored)
+{
+    $stored = (string) $stored;
+    if ($stored === '') {
+        return false;
+    }
+    if (strpos($stored, VIGILO_KEY_PREFIX) === 0) {
+        return hash_equals($stored, role_key_hash($key));
+    }
+    return hash_equals($stored, (string) $key);
+}
+
+/* Condition on role_key finding the account of a key */
+function role_key_sql($db, $key)
+{
+    // The stored hash itself must never work as a key
+    $clear = strpos((string) $key, VIGILO_KEY_PREFIX) === 0 ? '' : (string) $key;
+    return "role_key <> '' AND role_key IN ('" . mysqli_real_escape_string($db, role_key_hash($key)) . "', '" . mysqli_real_escape_string($db, $clear) . "')";
+}
+
+/* Key of the request: X-Vigilo-Key header (never in the logs), else the historical ?key= */
+function vigilo_request_key()
+{
+    if (isset($_SERVER['HTTP_X_VIGILO_KEY']) && $_SERVER['HTTP_X_VIGILO_KEY'] !== '') {
+        return (string) $_SERVER['HTTP_X_VIGILO_KEY'];
+    }
+    return isset($_GET['key']) && is_string($_GET['key']) ? $_GET['key'] : null;
+}
+
+/*
+ * Photo pass: an <img> cannot send a header, so acl.php gives the moderators a temporary pass
+ * for the photos ("<role_id>-<expiry>-<signature>", parameter "pkey" of get_photo.php and
+ * generate_panel.php). It stops with its expiry, or as soon as the key or the role changes.
+ */
+define('VIGILO_PHOTO_PASS_HOURS', 24);
+
+function photo_pass_signature($db, $role, $exp)
+{
+    return hash_hmac('sha256', 'pass|' . intval($role['role_id']) . '|' . intval($exp) . '|' . $role['role_name'] . '|' . $role['role_key'], photo_link_secret($db));
+}
+
+function photo_pass_create($db, $key)
+{
+    $query = mysqli_query($db, "SELECT role_id, role_name, role_key FROM obs_roles WHERE " . role_key_sql($db, $key) . " AND role_name IN ('admin', 'moderator') LIMIT 1");
+    $role  = $query ? mysqli_fetch_assoc($query) : null;
+    if (!$role) {
+        return null;
+    }
+    $exp = time() + VIGILO_PHOTO_PASS_HOURS * 3600;
+    return array('pass' => intval($role['role_id']) . '-' . $exp . '-' . photo_pass_signature($db, $role, $exp), 'expires' => $exp);
+}
+
+function photo_pass_valid($db, $pass)
+{
+    if (!is_string($pass) || !preg_match('/^(\d{1,10})-(\d{1,12})-([0-9a-f]{64})$/', $pass, $m) || intval($m[2]) < time()) {
+        return false;
+    }
+    $query = mysqli_query($db, "SELECT * FROM obs_roles WHERE role_id = " . intval($m[1]) . " AND role_name IN ('admin', 'moderator') LIMIT 1");
+    $role  = $query ? mysqli_fetch_assoc($query) : null;
+    if (!$role || (string) $role['role_key'] === '' || (!empty($role['role_key_expires']) && $role['role_key_expires'] < time())) {
+        return false;
+    }
+    return hash_equals(photo_pass_signature($db, $role, $m[2]), $m[3]);
+}
+
+/* Secret of the author of an observation or of a resolution (128 random bits) */
+function vigilo_secret_id()
+{
+    return bin2hex(random_bytes(16));
+}
+
+/* Integer setting (obs_config), $default if missing */
+function vigilo_config_int($db, $param, $default = 0)
+{
+    $query = mysqli_query($db, "SELECT config_value FROM obs_config WHERE config_param = '" . mysqli_real_escape_string($db, $param) . "' LIMIT 1");
+    $row   = $query ? mysqli_fetch_assoc($query) : null;
+    return $row && is_numeric($row['config_value']) ? intval($row['config_value']) : $default;
+}
+
+/* Redirects never leave https (an http address, e.g. an internal one, can still redirect to http) */
+function vigilo_curl_protocols($ch, $url)
+{
+    curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+    curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, stripos((string) $url, 'https://') === 0 ? CURLPROTO_HTTPS : (CURLPROTO_HTTP | CURLPROTO_HTTPS));
 }
 
 /* Login of the account owning an API key (for the audit log of the public routes); '' if none */
@@ -115,7 +223,7 @@ function role_login_for_key($db, $key)
     if ($key === null || $key === '') {
         return '';
     }
-    $query = mysqli_query($db, "SELECT role_login FROM obs_roles WHERE role_key = '" . mysqli_real_escape_string($db, $key) . "' LIMIT 1");
+    $query = mysqli_query($db, "SELECT role_login FROM obs_roles WHERE " . role_key_sql($db, $key) . " LIMIT 1");
     if ($query && $row = mysqli_fetch_assoc($query)) {
         return (string) $row['role_login'];
     }
@@ -730,6 +838,7 @@ function getWebContent($url) {
   curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 5);
   curl_setopt($curl, CURLOPT_TIMEOUT, 10);
   curl_setopt($curl, CURLOPT_FOLLOWLOCATION, true);
+  vigilo_curl_protocols($curl, $url);
   curl_setopt($curl, CURLOPT_MAXREDIRS, 3);
   $data = curl_exec($curl);
   $code = curl_getinfo($curl, CURLINFO_HTTP_CODE);
