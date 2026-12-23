@@ -33,11 +33,7 @@ $error_prefix = 'DELETE_OBS';
 
 $token = $_GET['token'];
 
-if (isset($_GET['key'])) {
-    $key = $_GET['key'];
-} else {
-    $key = NULL;
-}
+$key = vigilo_request_key();
 
 if (isset($_GET['secretid'])) {
     $secretid = mysqli_real_escape_string($db, $_GET['secretid']);
@@ -48,6 +44,7 @@ $status    = 0;
 $token_raw = $token;
 $token     = mysqli_real_escape_string($db, $token);
 
+auth_guard($db, 'bad_secret', $error_prefix);
 $role        = getrole($key, $acls);
 $by_moderator = ($role == "admin" OR $role == "moderator");
 if ($by_moderator) {
@@ -68,7 +65,8 @@ if (mysqli_num_rows($checktoken_query) == 1) {
         audit_log('observation_delete', $token_raw, array('via' => 'api'), role_login_for_key($db, $key), $role);
     }
 } else {
-    jsonError($error_prefix, "Token : " . $token . " and/or secretid : " . $secretid . " do not exist.", "TOKENNOTPROVIDED", 400);
+    auth_failed($db, 'bad_secret');
+    jsonError($error_prefix, "Token : " . $token . " and/or secretid do not exist.", "TOKENNOTPROVIDED", 400);
 }
 
 echo json_encode(array(

@@ -15,8 +15,13 @@ Standard library only.
 """
 
 import argparse
+import base64
+import hashlib
+import hmac
 import html
 import json
+import struct
+import time
 import http.cookiejar
 import re
 import sys
@@ -40,20 +45,27 @@ def check(condition, message):
 class Client:
     def __init__(self, base):
         self.base = base.rstrip('/') + '/admin/'
+        self.last_token = ''
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
     def request(self, path, data=None):
         url = path if path.startswith('http') else self.base + path
+        # Action links are sent as a POST with the token by assets/admin.js
+        if data is None and '_post=1' in path:
+            data = {'csrf_token': self.last_token}
         body = urllib.parse.urlencode(data, doseq=True).encode() if data is not None else None
         try:
             resp = self.opener.open(urllib.request.Request(url, data=body), timeout=60)
-            return resp.status, resp.geturl(), resp.read().decode('utf-8', 'replace')
+            page = resp.read().decode('utf-8', 'replace')
+            self.last_token = self.token(page) or self.last_token
+            self.headers = resp.headers
+            return resp.status, resp.geturl(), page
         except urllib.error.HTTPError as e:
             return e.code, url, e.read().decode('utf-8', 'replace')
 
     def token(self, page_html):
-        m = re.search(r'name="csrf_token" value="([a-f0-9]+)"', page_html)
+        m = re.search(r'name="csrf[_-]token" (?:value|content)="([a-f0-9]+)"', page_html)
         return m.group(1) if m else ''
 
     def login(self, login, password):
@@ -65,6 +77,13 @@ def clean(name, status, page):
     check(status == 200, '%s: HTTP 200 (got %s)' % (name, status))
     m = PHP_ERRORS.search(page)
     check(m is None, '%s: no PHP error in the page%s' % (name, (' (' + page[max(0, m.start() - 80):m.end() + 200] + ')') if m else ''))
+
+
+def totp(secret, step):
+    key = base64.b32decode(secret)
+    digest = hmac.new(key, struct.pack('>Q', step), hashlib.sha1).digest()
+    offset = digest[-1] & 15
+    return '%06d' % ((struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7fffffff) % 1000000)
 
 
 def links(page, needle):
@@ -161,6 +180,14 @@ def main():
     check('jeton de sécurité' in page, 'action link without CSRF token is refused')
     status, _, page = admin.request('index.php?page=observations&approved=0')
     check('TOKA0002' in page, 'TOKA0002 still waiting for moderation after the refused action')
+
+    status, _, page = admin.request('index.php?page=observations&approved=0&action=approve&approveto=1&token=TOKA0002&obsid=2&csrf_token=' + admin.token(page))
+    check('jeton de sécurité' in page, 'action by GET refused, even with the token')
+    policy = admin.headers.get('Content-Security-Policy', '')
+    nonce = re.search(r"'nonce-([^']+)'", policy)
+    check(nonce is not None and "object-src 'none'" in policy and re.search(r'<script(?![^>]*(nonce="%s"|src=|application/json))' % (nonce.group(1) if nonce else ''), page) is None, 'scripts allowed by the CSP nonce')
+    check(admin.headers.get('Strict-Transport-Security') is None, 'no HSTS over http')
+    status, _, page = admin.request('index.php?page=observations&approved=0')
 
     # Approve TOKA0002 with the link displayed in the page (it carries the token)
     approve = [l for l in links(page, 'action=approve') if 'TOKA0002' in l and 'approveto=1' in l and 'twitt' not in l]
@@ -376,6 +403,7 @@ def main():
     status, _, page = admin.request('index.php?page=accounts', dict(moderator, csrf_token=admin.token(page), role_key=provided))
     clean('account with a provided key', status, page)
     check('(moderator) ajouté' in page, 'account created with the provided key')
+    check(provided not in page and 'WEBA…QRST'[:5] in page, 'provided key not shown again, only its hint')
     with urllib.request.urlopen(args.base.rstrip('/') + '/acl.php?key=' + provided, timeout=30) as r:
         check(json.loads(r.read().decode('utf-8')).get('role') == 'moderator', 'provided key recognised by acl.php')
     status, _, page = admin.request('index.php?page=accounts', dict(moderator, csrf_token=admin.token(page), role_key=provided))
@@ -419,7 +447,7 @@ def main():
     # subtype, default type, minimum of one active type.
     def ut_action(query):
         _, _, page = admin.request('index.php?page=usertypes')
-        return admin.request('index.php?page=usertypes' + query + '&csrf_token=' + admin.token(page))
+        return admin.request('index.php?page=usertypes' + query + '&_post=1')
     status, _, page = admin.request('index.php?page=usertypes')
     clean('usertypes page', status, page)
     check('Piéton' in page and 'Cycliste' in page and 'national</span>' in page, 'national user types listed')
@@ -530,7 +558,7 @@ def main():
             return {i['token']: i for i in json.loads(r.read().decode('utf-8'))}
     def action(query):
         _, _, page = admin.request('index.php?page=observations&approved=1')
-        return admin.request('index.php?page=observations&approved=1' + query + '&csrf_token=' + admin.token(page))
+        return admin.request('index.php?page=observations&approved=1' + query + '&_post=1')
     status, _, page = admin.request('index.php?page=observations&approved=1')
     check('token=TOKA0001&amp;obsid=1&amp;action=archive&amp;archiveto=1' in page, 'archive button on each row of the list')
     check(page.index('Archiver par période') > page.index('TOKA0001</code>'), 'archiving by period after the list')
@@ -790,7 +818,7 @@ def main():
         # Automatic attachment when TOKA0001 is published again from the admin
         csrf = admin.token(page)
         for approveto in ['0', '1']:
-            status, _, page = admin.request('index.php?page=observations&approved=0&action=approve&approveto=%s&token=TOKA0001&obsid=1&csrf_token=%s' % (approveto, csrf))
+            status, _, page = admin.request('index.php?page=observations&approved=0&action=approve&approveto=%s&token=TOKA0001&obsid=1&_post=1' % approveto)
         clean('approve with a problem', status, page)
         check('Observation <strong>TOKA0001</strong> rattachée au problème' in page, 'observation attached to its problem when published')
         status, _, page = admin.request(gare_url)
@@ -1075,7 +1103,7 @@ def main():
         status, _, page = staff.request('index.php?page=problems&view=' + m.group(1), {'csrf_token': staff.token(page), 'problem_note_add': '1', 'note_text': 'x',
                                                                                    'problem_quick': '1', 'problem_status': 'closed', 'problem_priority': '1'})
         check('Note ajoutée' not in page and 'enregistrés' not in page, 'citystaff changes refused')
-        status, _, page = staff.request('index.php?page=problems&view=' + m.group(1) + '&action=detach&obsid=1' + '&csrf_token=' + staff.token(page))
+        status, _, page = staff.request('index.php?page=problems&view=' + m.group(1) + '&action=detach&obsid=1' + '&_post=1')
         check('détachée' not in page and 'TOKA0001' in page, 'citystaff detach refused')
         status, _, report = staff.request('problem_report.php?id=' + m.group(1))
         clean('citystaff problem report', status, report)
@@ -1093,6 +1121,78 @@ def main():
     check('Action non autorisée' in page, 'citystaff bulk delete refused')
     status, _, page = staff.request('index.php?page=observations&approved=1', {'csrf_token': staff.token(page), 'bulk_action': 'resolution_new', 'bulk_ids[]': ['3']})
     check('hors de vos villes' in page, 'citystaff bulk action outside their cities refused')
+
+    admin = Client(args.base)
+    admin.login('admin', 'vigilo-test')
+    # Resolutions of a citystaff: photo of their cities only, no change when an observation is elsewhere
+    status, _, page = staff.request('photo.php?type=resolution&token=R_RES00001')
+    check(status == 200, 'citystaff sees the resolution photo of their city')
+    status, _, page = staff.request('photo.php?type=resolution&token=R_RES00002')
+    check(status == 404, 'citystaff does not see a resolution of another city')
+    status, _, page = staff.request('index.php?page=resolutions&resolved=1')
+    check('R_RES00001' in page and 'resolutionid=1&amp;action=' in page, 'citystaff can change a resolution of their city')
+    status, _, page = admin.request('index.php?page=resolutions&resolved=1')
+    status, _, page = admin.request('index.php?page=resolutions&resolved=1', {'csrf_token': admin.token(page), 'obsadd': '1', 'resolutionid': '1', 'obstoken': 'TOKA0003'})
+    status, _, page = staff.request('index.php?page=resolutions&resolved=1')
+    check('R_RES00001' in page and 'resolutionid=1&amp;action=' not in page and 'Consultation seulement' in page, 'citystaff: resolution shared with another city read only')
+    status, _, page = staff.request('index.php?page=resolutions&resolved=1', {'csrf_token': staff.token(page), 'resolution_id': '1', 'resolution_comment': 'x'})
+    check('Action non autorisée' in page, 'citystaff change of a shared resolution refused')
+
+    # Two-factor authentication: optional, per account
+    status, _, page = staff.request('index.php?page=security')
+    clean('two-factor page', status, page)
+    m = re.search(r'secret=([A-Z2-7]{32})&', html.unescape(page))
+    check(m is not None and 'Désactivée' in page, 'two-factor off by default, QR code offered')
+    if m:
+        secret, step = m.group(1), int(time.time()) // 30
+        status, _, page = staff.request('index.php?page=security', {'csrf_token': staff.token(page), 'totp_action': 'enable', 'totp_code': '000000' if totp(secret, step) != '000000' else '111111'})
+        check('Code incorrect' in page and secret in html.unescape(page), 'wrong first code refused')
+        status, _, page = staff.request('index.php?page=security', {'csrf_token': staff.token(page), 'totp_action': 'enable', 'totp_code': totp(secret, step - 1)})
+        recovery = re.findall(r'\b(?:[0-9a-f]{4}-){3}[0-9a-f]{4}\b', page)
+        check('Activée' in page and len(recovery) == 8, 'two-factor on, 8 recovery codes shown')
+        other = Client(args.base)
+        status, url, page = other.login('staff', 'vigilo-test')
+        check('totp_code' in page and url.endswith('login.php'), 'code asked after the password')
+        status, url, page2 = other.request('index.php')
+        check(url.endswith('login.php') and other.request('photo.php?token=TOKA0001')[0] == 403, 'nothing opened before the code')
+        status, url, page = other.request('login.php', {'csrf_token': other.token(page2), 'totp_code': totp(secret, step - 1)})
+        check('Code incorrect' in page, 'code already used refused')
+        status, url, page = other.request('login.php', {'csrf_token': other.token(page), 'totp_code': totp(secret, step + 1 if int(time.time()) // 30 > step else step)})
+        check(url.endswith('index.php'), 'login with the code')
+        third = Client(args.base)
+        status, url, page = third.login('staff', 'vigilo-test')
+        status, url, page = third.request('login.php', {'csrf_token': third.token(page), 'totp_code': recovery[0].upper()})
+        check(url.endswith('index.php'), 'login with a recovery code')
+        status, url, page = third.request('index.php?page=security', {'csrf_token': third.token(page), 'totp_action': 'disable', 'totp_code': recovery[0]})
+        check('Code incorrect' in page, 'recovery code used once only')
+        status, _, page = admin.request('index.php?page=accounts')
+        check('2FA' in page and 'role3totpform' in page, 'two-factor shown in the accounts')
+        status, _, page = admin.request('index.php?page=accounts', {'csrf_token': admin.token(page), 'role_id': '3', 'totp_reset': '1'})
+        check('Double authentification désactivée' in page and 'role3totpform' not in page, 'two-factor turned off by an admin')
+
+    # The sessions follow the account: password changed elsewhere, then role removed
+    status, _, page = admin.request('index.php?page=accounts')
+    keep = {'role_id': '3', 'role_name': 'citystaff', 'role_owner': 'Staff Test', 'role_login': 'staff'}
+    status, _, page = admin.request('index.php?page=accounts', dict(keep, csrf_token=admin.token(page), role_password='autre-mot-de-passe'))
+    status, url, _ = staff.request('index.php')
+    check(url.endswith('login.php'), 'session closed when the password changes')
+    status, url, page2 = staff.login('staff', 'autre-mot-de-passe')
+    check(url.endswith('index.php'), 'login with the new password')
+    status, _, page = admin.request('index.php?page=accounts', dict(keep, csrf_token=admin.token(page), role_name='guest'))
+    status, url, _ = staff.request('index.php')
+    check(url.endswith('login.php'), 'session closed when the role changes')
+    # Own password: this session goes on. New key: shown once, with an expiry
+    own = {'role_id': '1', 'role_name': 'admin', 'role_owner': 'Admin Test', 'role_login': 'admin'}
+    status, url, page = admin.request('index.php?page=accounts', dict(own, csrf_token=admin.token(page), role_password='encore-un-autre', role_key_expires='2099-12-31'))
+    status, url, page = admin.request('index.php?page=accounts')
+    check('page=accounts' in url and '31/12/2099' in page, 'own password changed without leaving, expiry of the key shown')
+    status, _, page = admin.request('index.php?page=accounts', {'csrf_token': admin.token(page), 'role_id': '1', 'key_regenerate': '1'})
+    m = re.search(r'value="([0-9A-F]{40})" id="account-key-1"', page)
+    check(m is not None, 'new key shown once')
+    if m:
+        check(m.group(1) not in admin.request('index.php?page=accounts')[2], 'key not shown afterwards')
+        with urllib.request.urlopen(args.base.rstrip('/') + '/acl.php?key=' + m.group(1), timeout=30) as r:
+            check(json.loads(r.read().decode('utf-8')).get('role') == 'admin', 'new key works')
 
     # Direct access to the page files is refused
     status, _, page = admin.request('inc/settings.php')

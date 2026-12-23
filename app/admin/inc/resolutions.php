@@ -65,7 +65,7 @@ if ($is_citystaff) {
     }
 }
 
-/* Can the current user act on this resolution? A citystaff only on resolutions with observations in their cities (#240) */
+/* Can the current user act on this resolution? A citystaff only if all its observations are in their cities (#240) */
 function resolutionAllowedForRole($resolutionid)
 {
     global $db, $is_citystaff, $role_cityIds;
@@ -79,10 +79,9 @@ function resolutionAllowedForRole($resolutionid)
     if (empty($role_cityIds)) {
         return false;
     }
-    $query = mysqli_query($db, "SELECT COUNT(*) FROM obs_resolutions_tokens
+    $query = mysqli_query($db, "SELECT COUNT(*) > 0 AND COUNT(*) = SUM(obs_list.obs_city IN (" . implode(",", $role_cityIds) . ")) FROM obs_resolutions_tokens
                                 INNER JOIN obs_list ON obs_list.obs_id = obs_resolutions_tokens.restok_observationid
-                                WHERE obs_resolutions_tokens.restok_resolutionid = " . $resolutionid . "
-                                AND obs_list.obs_city IN (" . implode(",", $role_cityIds) . ")");
+                                WHERE obs_resolutions_tokens.restok_resolutionid = " . $resolutionid);
     return $query && mysqli_fetch_array($query)[0] > 0;
 }
 
@@ -492,6 +491,8 @@ foreach ($resolutions as $res_id => $result_resolution) {
     $currentstatus  = intval($result_resolution['resolution_status']);
     $photo_url      = 'photo.php?type=resolution&token=' . urlencode($res_token);
     $action_url     = $list_url . '&resolutionid=' . $res_id;
+    // Citystaff: read only when an observation is in another city
+    $res_allowed    = resolutionAllowedForRole($res_id);
     $observations   = isset($resolution_obs[$res_id]) ? $resolution_obs[$res_id] : array();
     $with_date      = ($currentstatus == 4 || $currentstatus == 1);
     $fill           = array('resolution_id' => $res_id, 'resolution_comment' => (string) $result_resolution['resolution_comment'], 'with_date' => $with_date,
@@ -500,7 +501,7 @@ foreach ($resolutions as $res_id => $result_resolution) {
         <tr>
           <td class="text-nowrap">
             <div class="d-flex align-items-center gap-2">
-<?php if (!empty($bulk_actions)) { ?>
+<?php if (!empty($bulk_actions) && $res_allowed) { ?>
               <input class="form-check-input" type="checkbox" name="bulk_ids[]" value="<?= $res_id ?>" form="bulk-form" aria-label="Sélectionner <?= h($res_token) ?>" />
 <?php } ?>
 <?php if ($result_resolution['resolution_withphoto'] == 1) { ?>
@@ -527,7 +528,7 @@ foreach ($resolutions as $res_id => $result_resolution) {
 ?>
               <span class="obs-chip<?= $is_duplicate ? ' obs-chip-duplicate' : '' ?>"<?= $is_duplicate ? ' title="Observation présente dans plusieurs résolutions"' : '' ?>>
                 <a href="<?= h('index.php?page=observations&filtertoken=' . urlencode($obs_token) . '&filtertype=uniq') ?>"><?php if ($is_duplicate) { ?><i class="bi bi-exclamation-triangle"></i> <?php } ?><?= h($obs_token) ?></a>
-<?php if ($can_manage) { ?>
+<?php if ($can_manage && $res_allowed) { ?>
                 <a class="obs-chip-remove" href="<?= h($action_url . '&action=deleteobs&obsid=' . $obs_id) ?><?= h(csrf_query()) ?>" data-confirm="Retirer l'observation <?= h($obs_token) ?> de cette résolution ?" title="Retirer de la résolution" aria-label="Retirer <?= h($obs_token) ?> de la résolution"><i class="bi bi-x"></i></a>
 <?php } ?>
               </span>
@@ -536,7 +537,7 @@ foreach ($resolutions as $res_id => $result_resolution) {
     if ($n > $chips_shown) {
         echo '</div></details>';
     }
-    if ($can_manage) {
+    if ($can_manage && $res_allowed) {
 ?>
               <form action="<?= h($list_url) ?>" method="POST" class="obs-chip-add">
                 <?= csrf_field() ?>
@@ -553,7 +554,10 @@ foreach ($resolutions as $res_id => $result_resolution) {
           <td class="text-end">
             <div class="d-flex flex-wrap flex-lg-nowrap justify-content-end gap-1">
 <?php
-    if ($can_status && isset($status_list[$currentstatus])) {
+    if (!$res_allowed) {
+        echo '<span class="small text-body-secondary">Consultation seulement : une observation est dans une autre ville</span>';
+    }
+    if ($can_status && $res_allowed && isset($status_list[$currentstatus])) {
         foreach ($status_links as $link_status => $link) {
             if (in_array($_SESSION['role'], $status_list[$link_status]['roles']) && in_array($link_status, $status_list[$currentstatus]['nextstatus'])) {
 ?>
@@ -562,13 +566,13 @@ foreach ($resolutions as $res_id => $result_resolution) {
             }
         }
     }
-    if ($can_edit) {
+    if ($can_edit && $res_allowed) {
 ?>
               <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#resolutionModal"
                       data-title="Modifier la résolution <?= h($res_token) ?>" data-fill="<?= h(json_encode($fill)) ?>" title="Modifier"><i class="bi bi-pencil"></i><span class="visually-hidden">Modifier</span></button>
 <?php
     }
-    if ($can_delete) {
+    if ($can_delete && $res_allowed) {
 ?>
               <a class="btn btn-sm btn-outline-danger" href="<?= h($action_url . '&action=delete') ?><?= h(csrf_query()) ?>" data-confirm="Supprimer la résolution <?= h($res_token) ?> ?" title="Supprimer"><i class="bi bi-trash"></i><span class="visually-hidden">Supprimer</span></a>
 <?php } ?>

@@ -373,7 +373,7 @@ while ($query_scopes && ($result_scopes = mysqli_fetch_array($query_scopes))) {
 <div hidden data-reopen-modal="#scopeModal" data-fill="<?= h(json_encode($reopen)) ?>"></div>
 <?php } ?>
 <?php if ($created) { ?>
-<script>document.addEventListener('DOMContentLoaded', function () { var c = document.getElementById('scope<?= intval($created) ?>'); if (c) { c.scrollIntoView(); } });</script>
+<script nonce="<?= h(csp_nonce()) ?>">document.addEventListener('DOMContentLoaded', function () { var c = document.getElementById('scope<?= intval($created) ?>'); if (c) { c.scrollIntoView(); } });</script>
 <?php } ?>
 <?php } ?>
 

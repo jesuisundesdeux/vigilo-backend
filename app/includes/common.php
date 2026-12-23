@@ -31,6 +31,18 @@ global $config;
 
 require_once(dirname(__FILE__) . '/version.php');
 
+// CORS preflight of the public API: the web app sends the key in the X-Vigilo-Key header
+if (PHP_SAPI !== 'cli' && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS'
+    && isset($_SERVER['SCRIPT_NAME']) && strpos($_SERVER['SCRIPT_NAME'], '/admin/') === false) {
+    header('BACKEND_VERSION: ' . BACKEND_VERSION);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Access-Control-Allow-Origin: *');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: X-Vigilo-Key, Content-Type, *');
+    header('Access-Control-Max-Age: 86400');
+    exit;
+}
+
 if (!isset($config['DATA_PATH'])) {
     $config['DATA_PATH'] = '';
 }
@@ -95,6 +107,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_NAME']) && strpos($_SERVER['SCR
     $vigilo_api_counted = array(
         'get_issues.php', 'get_scope.php', 'get_categories.php', 'get_banner.php', 'get_version.php',
         'create_issue.php', 'add_image.php', 'create_resolution.php', 'approve.php', 'delete.php', 'acl.php',
+        'get_resolutions.php',
     );
     if (in_array($vigilo_api_route, $vigilo_api_counted, true)) {
         $vigilo_api_day = date('Y-m-d');
@@ -118,6 +131,10 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_NAME']) && strpos($_SERVER['SCR
 $acls        = array();
 $roles_query = mysqli_query($db, "SELECT * FROM obs_roles");
 while ($roles_result = mysqli_fetch_array($roles_query)) {
+    // Expired key (role_key_expires, since 0.0.44): not accepted anymore
+    if (!empty($roles_result['role_key_expires']) && $roles_result['role_key_expires'] < time()) {
+        continue;
+    }
     $role          = $roles_result['role_name'];
     $acls[$role][] = $roles_result['role_key'];
 }

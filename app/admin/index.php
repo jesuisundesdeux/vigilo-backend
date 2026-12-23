@@ -27,6 +27,10 @@ if(!isset($_SESSION['login']) || !isset($_SESSION['role'])) {
 }
 
 require_once('../includes/common.php');
+if (!vigilo_session_valid($db)) {
+  header('Location: login.php');
+  exit;
+}
 require_once('../includes/functions.php');
 require_once('../includes/handle.php');
 require_once('../includes/webhooks.php');
@@ -82,7 +86,9 @@ $menu = array("dashboard" => array("icon" => "speedometer2", "name" => "Accueil"
         "webhooks" => array("icon" => "broadcast", "name" => "Webhooks", "access" => array('admin')),
         "audit" => array("icon" => "journal-text", "name" => "Journal", "access" => array('admin')),
         "visits" => array("icon" => "graph-up-arrow", "name" => "Fréquentation", "access" => array('admin')),
-        "update" => array("icon" => "arrow-repeat", "name" => "Mises à jour", "access" => array('admin')));
+        "update" => array("icon" => "arrow-repeat", "name" => "Mises à jour", "access" => array('admin')),
+        // Own account: link under the login, not in the main menu
+        "security" => array("icon" => "shield-lock", "name" => "Double authentification", "access" => array('admin','citystaff'), "own" => true));
 
 if(!isset($_GET['page']) || !array_key_exists($_GET['page'],$menu)) {
   $page_name = "dashboard";
@@ -110,12 +116,13 @@ $instance_name = isset($config['VIGILO_NAME']) && $config['VIGILO_NAME'] !== '' 
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="csrf-token" content="<?= h(csrf_token()) ?>">
     <title><?= h($menu[$page_name]['name']) ?> · <?= h($instance_name) ?> admin</title>
     <link rel="icon" href="vigilo.png">
     <link href="assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link href="assets/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet">
     <link href="assets/admin.css?v=<?= intval(@filemtime(__DIR__ . '/assets/admin.css')) ?>" rel="stylesheet">
-    <script>
+    <script nonce="<?= h(csp_nonce()) ?>">
       // Dark mode follows the system unless chosen in the menu
       (function () {
         var stored = null;
@@ -152,7 +159,7 @@ $instance_name = isset($config['VIGILO_NAME']) && $config['VIGILO_NAME'] !== '' 
               <ul class="nav flex-column">
               <?php
                 foreach($menu as $key => $item) {
-                  if (!in_array($_SESSION['role'], $item['access'], true)) {
+                  if (!in_array($_SESSION['role'], $item['access'], true) || !empty($item['own'])) {
                     continue;
                   }
                   $active = ($page_name == $key) ? ' active' : '';
@@ -174,6 +181,11 @@ $instance_name = isset($config['VIGILO_NAME']) && $config['VIGILO_NAME'] !== '' 
                   <span class="nav-link d-flex align-items-center gap-2 text-body-secondary">
                     <i class="bi bi-person-circle"></i> <?= h($_SESSION['login']) ?> (<?= h($_SESSION['role']) ?>)
                   </span>
+                </li>
+                <li class="nav-item">
+                  <a class="nav-link d-flex align-items-center gap-2<?= $page_name == 'security' ? ' active' : '' ?>" href="?page=security">
+                    <i class="bi bi-shield-lock"></i> Double authentification
+                  </a>
                 </li>
                 <li class="nav-item">
                   <button type="button" class="nav-link d-flex align-items-center gap-2 btn btn-link text-start" id="theme-toggle">

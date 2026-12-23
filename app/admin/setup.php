@@ -151,8 +151,11 @@ if ($action === 'admin' && $state['step'] === 'admin') {
     if ($errors) {
         $messages[] = array('danger', 'Compte non créé :<ul class="mb-0"><li>' . implode('</li><li>', array_map('h', $errors)) . '</li></ul>');
     } else {
-        $ok = mysqli_query($db, "INSERT INTO obs_roles (role_key, role_name, role_owner, role_login, role_password, role_city)
-                                 VALUES ('" . strtoupper(bin2hex(random_bytes(20))) . "', 'admin',
+        require_once('../includes/functions.php');
+        // Only the hash of the key is stored; a key to use the application is generated in the page Comptes
+        $key = strtoupper(bin2hex(random_bytes(20)));
+        $ok = mysqli_query($db, "INSERT INTO obs_roles (role_key, role_key_hint, role_name, role_owner, role_login, role_password, role_city)
+                                 VALUES ('" . role_key_hash($key) . "', '" . role_key_hint($key) . "', 'admin',
                                          '" . mysqli_real_escape_string($db, $admin_form['name']) . "',
                                          '" . mysqli_real_escape_string($db, $admin_form['login']) . "',
                                          '" . mysqli_real_escape_string($db, password_hash($password, PASSWORD_DEFAULT)) . "', '')");
@@ -171,8 +174,8 @@ if ($action === 'admin' && $state['step'] === 'admin') {
                 }
             }
             vigilo_setup_code_remove();
-            session_regenerate_id(true);
-            $_SESSION = array('login' => $admin_form['login'], 'role' => 'admin', 'last_activity' => time());
+            $query = mysqli_query($db, "SELECT * FROM obs_roles WHERE role_login = '" . mysqli_real_escape_string($db, $admin_form['login']) . "' LIMIT 1");
+            vigilo_session_open(mysqli_fetch_assoc($query));
             $GLOBALS['db'] = $db;
             audit_log('setup_admin_create', 'login:' . $admin_form['login'], $settings);
             header('Location: index.php');
@@ -197,7 +200,7 @@ $requirements = vigilo_setup_requirements();
     <link href="assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link href="assets/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet">
     <link href="assets/admin.css?v=<?= intval(@filemtime(__DIR__ . '/assets/admin.css')) ?>" rel="stylesheet">
-    <script>
+    <script nonce="<?= h(csp_nonce()) ?>">
       (function () {
         var stored = null;
         try { stored = localStorage.getItem('vigilo-admin-theme'); } catch (e) {}

@@ -65,11 +65,11 @@ Les réglages de l'instance (table `obs_config`) sont décrits sur [vigilo.city]
 | Table | Contenu |
 |---|---|
 | `obs_list` | Observations : token, secretid, position, adresse, ville, catégorie, commentaire, explication, date, statut, `obs_approved`, `obs_complete` (photo reçue) |
-| `obs_resolutions`, `obs_resolutions_tokens` | Résolutions déclarées et observations qu'elles concernent |
+| `obs_resolutions`, `obs_resolutions_tokens`, `obs_resolutions_history` | Résolutions déclarées, observations qu'elles concernent, historique de leurs états |
 | `obs_status_update` | Historique des changements de statut |
 | `obs_scopes` | Zones géographiques de l'instance (`scope_sharing_content_text` et `scope_twitter` ne sont plus modifiables, toujours renvoyés par `get_scope.php`) |
 | `obs_cities` | Villes (rattachement des observations, villes des citystaff) |
-| `obs_roles` | Comptes de l'admin : login, mot de passe, rôle, clé API, villes |
+| `obs_roles` | Comptes de l'admin : login, mot de passe, rôle, empreinte de la clé API, double authentification, villes |
 | `obs_config` | Réglages et version de la base (`vigilo_db_version`) |
 | `obs_categories` | Catégories nationales désactivées sur l'instance et catégories propres à l'instance (`cat_custom = 1`, numéros à partir de 1000) |
 | `obs_notes` | Notes des modérateurs (observations) et notes de suivi des problèmes (privées, ou dans les rapports avec un jalon éventuel) |

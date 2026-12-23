@@ -20,6 +20,7 @@ $cwd = dirname(__FILE__);
 
 require_once("{$cwd}/includes/common.php");
 require_once("{$cwd}/includes/functions.php");
+require_once("{$cwd}/includes/security.php");
 
 
 header('BACKEND_VERSION: '.BACKEND_VERSION);
@@ -30,11 +31,21 @@ $error_prefix = 'ACL';
 
 $role = Null;
 
-if(isset($_GET['key'])) {
-  $key=$_GET['key'];
+$key = vigilo_request_key();
+if ($key !== null) {
+  auth_guard($db, 'bad_key', $error_prefix);
   $role = getrole($key, $acls);
+  if ($role === False) {
+    auth_failed($db, 'bad_key');
+  }
 } else{
   jsonError($error_prefix, "Private key not provided", "KEYNOTPROVIDED", 400);
 }
 
-echo json_encode(array('role'=>$role));
+$answer = array('role'=>$role);
+// Key sent in the header (since 0.0.44): pass for the photos, instead of the key in their address
+if (!empty($_SERVER['HTTP_X_VIGILO_KEY']) && ($role == "admin" || $role == "moderator") && ($pass = photo_pass_create($db, $key))) {
+  $answer['photo_pass'] = $pass['pass'];
+  $answer['photo_pass_expires'] = $pass['expires'];
+}
+echo json_encode($answer);

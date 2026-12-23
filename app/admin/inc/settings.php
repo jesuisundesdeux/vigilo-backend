@@ -81,6 +81,16 @@ $settings_fields = array(
     'help' => 'Si renseigné, chaque photo envoyée (observations et résolutions) est d\'abord transmise à ce serveur, qui masque les visages et les plaques d\'immatriculation. Si le serveur ne répond pas, la photo est enregistrée telle qu\'envoyée (à vérifier lors de la modération, l\'incident est journalisé). Laisser vide pour publier les photos telles quelles. Exemple : http://blur:8000/blur (service « blur » du docker-compose).',
     'link' => array('https://github.com/jesuisundesdeux/vigilo-backend/tree/master/blur-server', 'Serveur de floutage Vigilo')),
 
+  'vigilo_photo_max_megapixels' => array(
+    'card' => 'photos', 'type' => 'int', 'label' => 'Dimensions maximales d\'une photo envoyée', 'default' => '0', 'suffix' => 'mégapixels',
+    'help' => 'Une photo plus grande est refusée avant d\'être traitée, ce qui protège la mémoire du serveur. L\'application réduit déjà ses photos ; 25 convient aussi aux autres clients. 0 = pas de limite.'),
+  'vigilo_panel_fixed_sizes' => array(
+    'card' => 'photos', 'type' => 'bool', 'label' => 'Limiter les tailles d\'image servies', 'default' => '0',
+    'help' => 'Les photos ne sont servies qu\'en 150, 400, 800 ou 1 024 pixels de large (la taille demandée est arrondie au-dessus) : le cache sur le disque reste petit.'),
+
+  'vigilo_ratelimit_photo' => array(
+    'card' => 'antispam', 'type' => 'int', 'label' => 'Photos envoyées max. par IP et par 10 minutes', 'default' => '0',
+    'help' => 'Au-delà, les envois de photos depuis la même adresse IP sont refusés temporairement (sauf avec une clé modérateur). À régler au moins comme la limite des observations. 0 = pas de limite.'),
   'vigilo_ratelimit_create' => array(
     'card' => 'antispam', 'type' => 'int', 'label' => 'Observations créées max. par IP et par 10 minutes', 'default' => '60',
     'help' => 'Au-delà, les créations depuis la même adresse IP sont refusées temporairement. 0 = pas de limite.'),
@@ -361,7 +371,7 @@ foreach ($settings_cards as $card_key => $card) {
   </div>
 </form>
 
-<script>
+<script nonce="<?= h(csp_nonce()) ?>">
   (function () {
     document.querySelectorAll('[data-secret-toggle]').forEach(function (button) {
       button.addEventListener('click', function () {
