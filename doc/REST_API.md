@@ -553,10 +553,10 @@ Champs `POST` en formulaire (`application/x-www-form-urlencoded` ou `multipart/f
 | POST | str | coordinates_lat | X | Latitude de l'observation, dans le rectangle du scope | >= 0.0.1 |
 | POST | str | coordinates_lon | X | Longitude de l'observation, dans le rectangle du scope | >= 0.0.1 |
 | POST | str | comment | | Remarque de l'observation (tronquée à 50 caractères, emojis retirés) | >= 0.0.1 |
-| POST | str | explanation | | Explications observation (emojis retirés) | >= 0.0.1 |
-| POST | int | categorie | X | ID de catégorie | >= 0.0.1 |
+| POST | str | explanation | | Explications observation (emojis retirés ; coupées à 1 000 caractères à la création depuis 0.0.44) | >= 0.0.1 |
+| POST | int | categorie | X | ID de catégorie ; depuis 0.0.44, une catégorie inconnue est refusée (désactivée : acceptée) | >= 0.0.1 |
 | POST | str | address | X | Adresse de l'observation (`rue, ville` : la ville est extraite si `cityid`/`cityname` sont absents). Depuis 0.0.36, sans `cityid` : espaces et ponctuation remis en forme, numéro de bâtiment, code postal et pays retirés (`12, rue X, 34000 Ville, France` → `rue X`), ville reconnue sans tenir compte de la casse, des accents, de « St » / « Saint », ou par son code postal (`includes/addresses.php`) ; la réponse ne change pas | >= 0.0.1 |
-| POST | int | time | X | Timestamp Unix de l'observation, en ms (13 chiffres) ou en secondes | >= 0.0.1 |
+| POST | int | time | X | Timestamp Unix de l'observation, en ms ou en secondes ; depuis 0.0.44, entre 2000 et le lendemain | >= 0.0.1 |
 | POST | str | version | | Version de l'application cliente | >= 0.0.1 |
 | POST | str | scope | X | Identifiant du scope | >= 0.0.1 |
 | POST | int | cityid | | Identifiant de la ville (ignoré s'il est inconnu) | >= 0.0.13 |
@@ -588,6 +588,7 @@ Erreurs :
 | ---- | ---- | --- |
 | 400 | PARAMNOTDEFINED | Champ obligatoire absent |
 | 400 | PARAMEMPTY | Champ obligatoire vide (sauf `scope`) |
+| 400 | PARAMINVALID | Coordonnées qui ne sont pas des nombres, date invalide ou catégorie inconnue (>= 0.0.44) |
 | 400 | USERTYPEREQUIRED | Aucun type d'usager fourni alors que l'instance en a plusieurs actifs (>= 0.0.42) |
 | 400 | USERTYPENOTALLOWED | Type d'usager interdit par la catégorie de l'observation (>= 0.0.43) |
 | 400 | USERSUBTYPENOTALLOWED | Sous-type fourni sans son type parent dans `usertypes` (>= 0.0.43) |
@@ -614,7 +615,7 @@ Version backend >= 0.0.14
 | ------------ | ---- | ----|------------ | ------------- | --------------|
 | URL | str | key | | Clé admin : pas de limitation anti-spam | >= 0.0.22 |
 | POST | str | tokenlist | X | Liste, séparée par une virgule des tokens d'observations (tokens inconnus ignorés) | >= 0.0.14 |
-| POST | int | time | X | Timestamp Unix, en ms (13 chiffres) ou en secondes | >= 0.0.14 |
+| POST | int | time | X | Timestamp Unix, en ms ou en secondes ; depuis 0.0.44, entre 2000 et le lendemain | >= 0.0.14 |
 | POST | str | comment | | Commentaire de résolution (tronqué à 50 caractères, emojis retirés) | >= 0.0.14 |
 | POST | str | version | | Version du client | >= 0.0.14 |
 
@@ -632,7 +633,7 @@ JSON : Retourne les informations d'identification de la résolution
 | str | token | Retourne le token généré (`R_` + 8 caractères) | >= 0.0.14 |
 | str | secretid | Retourne la clé secrete de la résolution | >= 0.0.14 |
 
-Erreurs : `PARAMNOTDEFINED` (400) si `tokenlist` ou `time` manque, `RATELIMITED` (429, >= 0.0.22),
+Erreurs : `PARAMNOTDEFINED` (400) si `tokenlist` ou `time` manque, `PARAMINVALID` (400, >= 0.0.44) si la date est invalide, `RATELIMITED` (429, >= 0.0.22),
 `TOOMANYOBSERVATIONS` (400, >= 0.0.44) au-delà de 50 observations sans clé admin/modérateur,
 `FUNCTIONERROR` (500) si aucun token de `tokenlist` n'existe, `MYSQLERROR` (500).
 

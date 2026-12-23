@@ -16,6 +16,13 @@
 - Une fois la résolution traitée, son auteur ne peut plus en remplacer la photo (403 `ALREADYAPPROVED`).
 - 50 observations au plus par résolution sans clé modérateur (400 `TOOMANYOBSERVATIONS`).
 
+### Contrôle des données reçues (`create_issue.php`, `create_resolution.php`)
+- Refusées avec 400 `PARAMINVALID` : coordonnées qui ne sont pas des nombres, date invalide, antérieure à 2000 ou à plus
+  d'un jour dans le futur (observations et résolutions), catégorie inconnue. Une catégorie désactivée reste acceptée
+  (applications pas à jour).
+- Explication d'une nouvelle observation coupée à 1 000 caractères.
+- Les observations existantes ne changent pas et restent modifiables.
+
 ### Clés API
 - **Seule une empreinte des clés est enregistrée** : une clé n'est affichée qu'une fois, à sa création ou à sa
   régénération (page « Comptes »). Les clés existantes continuent de fonctionner sans rien changer.

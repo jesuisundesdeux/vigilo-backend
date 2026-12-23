@@ -418,9 +418,12 @@ Il n'y a plus de `install.php` (0.0.31) : la première installation passe par l'
 3. Nouvelle observation : `secretid = vigilo_secret_id()`, `token = tokenGenerator(4)`.
 4. Champs obligatoires `coordinates_lat`, `coordinates_lon`, `categorie`, `address`, `time`, `scope` (absents :
    `PARAMNOTDEFINED` 400 ; vides : `PARAMEMPTY` 400). Une modification doit renvoyer tous les champs.
-5. `time` de 13 chiffres (millisecondes) divisé par 1000.
-6. `comment` : émojis retirés, **tronqué à 50 caractères**, puis échappé. `explanation` : échappé puis émojis retirés
-   (pas de limite). `version` : version de l'application, stockée dans `obs_app_version`.
+5. Contrôles (0.0.44), `PARAMINVALID` 400 : coordonnées numériques ; `time` lu par `vigilo_posted_time()` (secondes ou
+   millisecondes, entre 2000 et le lendemain) ; `categorie` connue de l'instance (`category_exists()` : désactivées
+   comprises, toujours vrai si la liste nationale est illisible ; une nouvelle catégorie nationale est connue au plus tard
+   une heure après, durée du cache). Une modification peut renvoyer telles quelles la date et la catégorie enregistrées.
+6. `comment` : émojis retirés, **tronqué à 50 caractères**, puis échappé. `explanation` : émojis retirés, coupée à 1 000 caractères à la création
+   (`VIGILO_EXPLANATION_MAX_LENGTH`), puis échappée. `version` : version de l'application, stockée dans `obs_app_version`.
 7. Le scope doit exister dans `obs_scopes` (`UNKNOWSCOPE` 400).
 8. **Ville** : `cityid` numérique existant → `obs_city` ; inconnu → avertissement journalisé seulement (`CITYNOTFOUND`,
    sévérité `WARNING`). Sinon (0.0.36) `address_fix()` de `includes/addresses.php` : `cityname`, ou la dernière partie
@@ -446,7 +449,7 @@ Il n'y a plus de `install.php` (0.0.31) : la première installation passe par l'
     → fixé à la publication (voir `approve.php`), mode `none` → 0. Écrit dans `obs_end_estimated`.
 13. Réponse `{"token", "status": 0, "secretid", "group": 0}` (`group` est un champ historique toujours à 0).
 
-Le commentaire et l'explication sont aussi écrits dans le journal PHP (`error_log("Comment: …")`).
+Le contenu du commentaire et de l'explication n'est jamais écrit dans le journal PHP (0.0.44).
 
 ### 3.3 `add_image.php` — photo d'une observation ou d'une résolution
 
@@ -557,7 +560,7 @@ retire pas l'observation de ses résolutions** (voir section 10).
 Anti-spam identique à la création (type `create_resolution`, exemption pour la seule clé admin). Le `token` posté est
 ignoré (« FIXME : consider updates ») : un token `R_` + 8 hexadécimaux et un `secretid` sont toujours générés.
 `tokenlist` (tokens séparés par des virgules, sans doublon, 50 au plus sans clé admin/modérateur :
-`VIGILO_RESOLUTION_MAX_OBSERVATIONS`, `TOOMANYOBSERVATIONS` 400) et `time` obligatoires ; `comment` tronqué à 50 caractères. Les tokens
+`VIGILO_RESOLUTION_MAX_OBSERVATIONS`, `TOOMANYOBSERVATIONS` 400) et `time` (`vigilo_posted_time()`, `PARAMINVALID` 400) obligatoires ; `comment` tronqué à 50 caractères. Les tokens
 inconnus sont ignorés ; si aucun n'est valide, `FUNCTIONERROR` 500. La résolution est créée avec le **statut 4**
 (« indiquée comme résolue », à valider dans l'admin). Réponse `{"token", "secretid"}`. La photo est envoyée ensuite par
 `add_image.php?type=resolution`.

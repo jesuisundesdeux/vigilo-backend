@@ -80,11 +80,9 @@ if (count($tokenlist) > VIGILO_RESOLUTION_MAX_OBSERVATIONS && !in_array(getrole(
     jsonError($error_prefix, "Too many observations (" . VIGILO_RESOLUTION_MAX_OBSERVATIONS . " at most)", "TOOMANYOBSERVATIONS", 400);
 }
 
-$time      = mysqli_real_escape_string($db, $_POST['time']);
-
-/* If time is sent in ms */
-if (strlen($time) == 13) {
-    $time = floor($time / 1000);
+$time = vigilo_posted_time($_POST['time']);
+if ($time === null) {
+    jsonError($error_prefix, "Invalid date", "PARAMINVALID", 400);
 }
 
 # Handle optional fields
