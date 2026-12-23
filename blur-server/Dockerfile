@@ -1,5 +1,5 @@
 # Vigilo blur server: masks faces and licence plates on the photos (CPU only)
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 LABEL org.opencontainers.image.title="vigilo-blur" \
       org.opencontainers.image.source="https://github.com/jesuisundesdeux/vigilo-backend" \
