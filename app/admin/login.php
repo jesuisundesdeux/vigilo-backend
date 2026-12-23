@@ -31,10 +31,42 @@ if (vigilo_setup_needed()) {
 }
 
 require_once('../includes/common.php');
+require_once('../includes/totp.php');
 
 $error = '';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
+/* Second step (accounts with two-factor authentication): password already checked, less than 10 minutes ago */
+$pending = null;
+if (isset($_SESSION['totp_role_id'], $_SESSION['totp_auth'], $_SESSION['totp_time']) && time() - $_SESSION['totp_time'] < 600 && empty($_GET['restart'])) {
+  $pending_query = mysqli_query($db, "SELECT * FROM obs_roles WHERE role_id = " . intval($_SESSION['totp_role_id']) . " AND role_name IN ('admin', 'citystaff') LIMIT 1");
+  $pending = $pending_query ? mysqli_fetch_assoc($pending_query) : null;
+  if ($pending && !hash_equals($_SESSION['totp_auth'], vigilo_session_fingerprint($pending['role_password']))) {
+    $pending = null;
+  }
+}
+if (!$pending) {
+  unset($_SESSION['totp_role_id'], $_SESSION['totp_auth'], $_SESSION['totp_time']);
+}
+
+if ($pending && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['totp_code'])) {
+  if (!csrf_valid()) {
+    $error = 'Session expirée, merci de réessayer.';
+  } elseif (login_is_throttled($db, $pending['role_login'])) {
+    $error = 'Trop de tentatives. Merci de réessayer dans quelques minutes.';
+  } else {
+    // Turned off meanwhile by an administrator: the password is enough
+    $second = (string) $pending['role_totp_secret'] === '' ? 'off' : totp_verify_role($db, $pending, is_string($_POST['totp_code']) ? $_POST['totp_code'] : '');
+    if ($second !== '') {
+      login_clear_failures($db, $pending['role_login']);
+      vigilo_session_open($pending);
+      audit_log('login', '', array('second_factor' => $second));
+      header('Location: index.php');
+      exit;
+    }
+    login_record_failure($db, $pending['role_login']);
+    $error = 'Code incorrect ou déjà utilisé.';
+  }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
   $login = trim((string) $_POST['login']);
   $password = isset($_POST['password']) ? (string) $_POST['password'] : '';
 
@@ -62,15 +94,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
 
     if ($valid) {
       if ($legacy || password_needs_rehash($stored, PASSWORD_DEFAULT)) {
-        mysqli_query($db, "UPDATE obs_roles SET role_password='" . mysqli_real_escape_string($db, password_hash($password, PASSWORD_DEFAULT)) . "' WHERE role_id='" . intval($login_result['role_id']) . "'");
+        $login_result['role_password'] = password_hash($password, PASSWORD_DEFAULT);
+        mysqli_query($db, "UPDATE obs_roles SET role_password='" . mysqli_real_escape_string($db, $login_result['role_password']) . "' WHERE role_id='" . intval($login_result['role_id']) . "'");
+      }
+      if (!empty($login_result['role_totp_secret'])) {
+        // The failures are kept until the code is right: the codes can not be guessed
+        session_regenerate_id(true);
+        $_SESSION = array(
+          'totp_role_id' => intval($login_result['role_id']),
+          'totp_auth' => vigilo_session_fingerprint($login_result['role_password']),
+          'totp_time' => time()
+        );
+        header('Location: login.php');
+        exit;
       }
       login_clear_failures($db, $login);
-      session_regenerate_id(true);
-      $_SESSION = array(
-        'login' => $login_result['role_login'],
-        'role' => $login_result['role_name'],
-        'last_activity' => time()
-      );
+      vigilo_session_open($login_result);
       audit_log('login');
       header('Location: index.php');
       exit;
@@ -93,7 +132,7 @@ $instance_name = isset($config['VIGILO_NAME']) && $config['VIGILO_NAME'] !== '' 
     <link rel="icon" href="vigilo.png">
     <link href="assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link href="assets/admin.css?v=<?= intval(@filemtime(__DIR__ . '/assets/admin.css')) ?>" rel="stylesheet">
-    <script>
+    <script nonce="<?= h(csp_nonce()) ?>">
       (function () {
         var stored = null;
         try { stored = localStorage.getItem('vigilo-admin-theme'); } catch (e) {}
@@ -104,7 +143,7 @@ $instance_name = isset($config['VIGILO_NAME']) && $config['VIGILO_NAME'] !== '' 
 
   <body class="d-flex align-items-center py-4 bg-body-tertiary min-vh-100">
     <main class="form-signin w-100 m-auto">
-      <form method="POST" autocomplete="on">
+      <form method="POST" action="login.php" autocomplete="on">
         <?= csrf_field() ?>
         <img class="mb-3" src="vigilo.png" alt="" width="64" height="64">
         <h1 class="h4 mb-1 fw-normal">Administration</h1>
@@ -112,6 +151,15 @@ $instance_name = isset($config['VIGILO_NAME']) && $config['VIGILO_NAME'] !== '' 
 <?php if ($error) { ?>
         <div class="alert alert-danger" role="alert"><?= h($error) ?></div>
 <?php } ?>
+<?php if ($pending) { ?>
+        <div class="form-floating mb-3">
+          <input id="inputCode" type="text" name="totp_code" class="form-control" placeholder="Code" required autofocus autocomplete="one-time-code" maxlength="25">
+          <label for="inputCode">Code de l'application</label>
+        </div>
+        <p class="form-text">Code à 6 chiffres de l'application du téléphone, ou un code de secours.</p>
+        <button class="btn btn-primary w-100 py-2" type="submit">Valider</button>
+        <p class="mt-3 mb-0"><a href="login.php?restart=1">Changer de compte</a></p>
+<?php } else { ?>
         <div class="form-floating">
           <input id="inputLogin" type="text" name="login" class="form-control rounded-bottom-0" placeholder="Login" required autofocus autocomplete="username" value="<?= isset($_POST['login']) ? h($_POST['login']) : '' ?>">
           <label for="inputLogin">Login</label>
@@ -121,6 +169,7 @@ $instance_name = isset($config['VIGILO_NAME']) && $config['VIGILO_NAME'] !== '' 
           <label for="inputPassword">Mot de passe</label>
         </div>
         <button class="btn btn-primary w-100 py-2" type="submit">Se connecter</button>
+<?php } ?>
         <p class="mt-5 mb-3 text-body-secondary small">Vigilo <?= h(BACKEND_VERSION) ?> · &copy; 2017-<?= date('Y') ?></p>
       </form>
     </main>

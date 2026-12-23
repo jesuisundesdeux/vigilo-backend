@@ -510,7 +510,7 @@ while ($query && ($row = mysqli_fetch_assoc($query))) {
 <?php } ?>
 <?php if ($edit) { ?>
 <script type="application/json" id="webhook_templates_data"><?= json_encode($webhook_templates, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
-<script>
+<script nonce="<?= h(csp_nonce()) ?>">
   // Variables: those of the chosen event
   (function () {
     var table = document.querySelector('[data-webhook-variables]');

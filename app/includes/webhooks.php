@@ -150,7 +150,7 @@ function webhook_variables()
         'resolution_previous_status' => 'Résolution : état précédent (resolution.status_changed)',
         'resolution_comment'         => 'Résolution : commentaire',
         'resolution_date'            => 'Résolution : date (ISO 8601)',
-        'resolution_photo_url'       => 'Résolution : lien vers la photo (vide sans photo)',
+        'resolution_photo_url'       => 'Résolution : lien vers la photo (vide sans photo, ou tant que la résolution n\'est pas validée)',
         'resolution_observations'    => 'Résolution : identifiants des observations liées, séparés par des virgules ; les variables de l\'observation sont celles de la première',
         'problem_id'            => 'Problème : numéro (problem.broadcast ; les variables de l\'observation sont celles de sa dernière observation)',
         'problem_title'         => 'Problème : titre',
@@ -284,7 +284,8 @@ function webhook_resolution_values($db, $resolutionid, $event, $previous_status 
     $values['resolution_previous_status'] = $previous_status === null ? '' : (string) intval($previous_status);
     $values['resolution_comment']         = (string) $res['resolution_comment'];
     $values['resolution_date']            = $time > 0 ? date('c', $time) : '';
-    $values['resolution_photo_url']       = !empty($res['resolution_withphoto']) ? $values['instance_url'] . '/get_photo.php?type=resolution&token=' . rawurlencode($res['resolution_token']) : '';
+    // The photo is only public once the resolution is validated (status 1)
+    $values['resolution_photo_url']       = !empty($res['resolution_withphoto']) && intval($res['resolution_status']) == 1 ? $values['instance_url'] . '/get_photo.php?type=resolution&token=' . rawurlencode($res['resolution_token']) : '';
     $values['resolution_observations']    = implode(',', $tokens);
     // A resolution matches the filters of a webhook when one of its observations does
     $values['_filter']                    = $filter;

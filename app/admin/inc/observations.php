@@ -196,7 +196,7 @@ if (isset($_GET['action']) && isset($_GET['obsid']) && is_numeric($_GET['obsid']
     }
     elseif ($action == 'resolve' && in_array($current_role, $actions_acl['resolve']['access'])) {
       $fields = array("resolution_token" => 'R_' . tokenGenerator(4),
-                      "resolution_secretid" => str_replace('.', '', uniqid('', true)),
+                      "resolution_secretid" => vigilo_secret_id(),
                       "resolution_app_version" => 'admin',
                       "resolution_comment" => '',
                       "resolution_time" => 0,
@@ -569,7 +569,7 @@ if (isset($_POST['bulk_action'])) {
     }
     if ($bulk_key == 'resolution_new' && count($done) > 0) {
       $fields = array("resolution_token" => 'R_' . tokenGenerator(4),
-                      "resolution_secretid" => str_replace('.', '', uniqid('', true)),
+                      "resolution_secretid" => vigilo_secret_id(),
                       "resolution_app_version" => 'admin',
                       "resolution_comment" => '',
                       "resolution_time" => 0,

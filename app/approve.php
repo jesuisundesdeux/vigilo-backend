@@ -21,6 +21,7 @@ $cwd = dirname(__FILE__);
 
 require_once("{$cwd}/includes/common.php");
 require_once("{$cwd}/includes/functions.php");
+require_once("{$cwd}/includes/security.php");
 require_once("{$cwd}/includes/webhooks.php");
 require_once("{$cwd}/includes/problems.php");
 
@@ -31,19 +32,17 @@ header('Access-Control-Allow-Origin: *');
 $error_prefix = "APPROVE";
 $token        = $_GET['token'];
 
-if (isset($_GET['key'])) {
-    $key = $_GET['key'];
-} else {
-    $key = NULL;
-}
+$key = vigilo_request_key();
 
 $status    = 0;
 $token_raw = $token;
 $token     = mysqli_real_escape_string($db, $token);
 
 /* Only admin and moderators can approve an observation */
+auth_guard($db, 'bad_key', $error_prefix);
 $role = getrole($key, $acls);
 if ($role != "admin" && $role != "moderator") {
+    auth_failed($db, 'bad_key');
     jsonError($error_prefix, "Unauthorized access.", "ACCESSDENIED", 403);
 }
 

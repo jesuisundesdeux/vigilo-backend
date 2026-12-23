@@ -417,7 +417,7 @@ while ($query && ($row = mysqli_fetch_assoc($query))) {
     </form>
   </div>
 </div>
-<script>
+<script nonce="<?= h(csp_nonce()) ?>">
   (function () {
     var form = document.querySelector('#categoryEnddateModal form');
     if (!form) { return; }
@@ -466,7 +466,7 @@ while ($query && ($row = mysqli_fetch_assoc($query))) {
     </form>
   </div>
 </div>
-<script>
+<script nonce="<?= h(csp_nonce()) ?>">
   (function () {
     var form = document.querySelector('#categoryUsertypesModal form');
     if (!form) { return; }

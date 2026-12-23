@@ -215,11 +215,11 @@ concerner que certains scopes de l'instance.</p>
         <td class="text-end text-nowrap">
           <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#bannerModal"
                   data-title="Modifier la bannière" data-fill="<?= h(json_encode($fill)) ?>"><i class="bi bi-pencil"></i><span class="d-none d-lg-inline"> Modifier</span></button>
-          <form method="POST" action="<?= h($self_url) ?>" class="d-inline" onsubmit="return confirm('Supprimer cette bannière ?');">
+          <form method="POST" action="<?= h($self_url) ?>" class="d-inline">
             <?= csrf_field() ?>
             <input type="hidden" name="banner_delete" value="1" />
             <input type="hidden" name="banner_id" value="<?= $id ?>" />
-            <button class="btn btn-sm btn-outline-danger" type="submit" title="Supprimer"><i class="bi bi-trash"></i><span class="visually-hidden">Supprimer</span></button>
+            <button class="btn btn-sm btn-outline-danger" type="submit" title="Supprimer" data-confirm="Supprimer cette bannière ?"><i class="bi bi-trash"></i><span class="visually-hidden">Supprimer</span></button>
           </form>
         </td>
       </tr>

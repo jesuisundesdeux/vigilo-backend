@@ -1,11 +1,11 @@
 {
   "delete_bad_secret": {
-    "why": "delete.php used $config before loading it: on servers that display PHP notices, the JSON was prefixed with an HTML notice. The response is now plain JSON (same status and content).",
+    "why": "delete.php used $config before loading it: on servers that display PHP notices, the JSON was prefixed with an HTML notice. The response is now plain JSON (same status). Since 0.0.44 the message no longer repeats the secretid that was sent.",
     "now": {
       "body": {
         "error": {
           "code": "TOKENNOTPROVIDED",
-          "message": "Token : TOKA0008 and/or secretid : WRONG do not exist.",
+          "message": "Token : TOKA0008 and/or secretid do not exist.",
           "status": 400
         }
       },
@@ -1439,6 +1439,19 @@
           "usersubtypes": []
         }
       ]
+    }
+  },
+  "photo_resolution_new": {
+    "why": "Since 0.0.44 the photo of a resolution is public only once a moderator validated the resolution (status 1), like the photo of an observation.",
+    "now": {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "NOTALLOWED",
+          "message": "Image display is not allowed",
+          "status": 403
+        }
+      }
     }
   }
 }

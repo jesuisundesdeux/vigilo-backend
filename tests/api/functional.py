@@ -22,6 +22,7 @@ import base64
 import email.parser
 import email.policy
 import http.cookiejar
+import hashlib
 import json
 import os
 import re
@@ -68,11 +69,11 @@ class Response:
         return self.headers.get(name)
 
 
-def call(path, query=None, form=None, raw=None, json_body=None, method=None):
+def call(path, query=None, form=None, raw=None, json_body=None, method=None, headers=None):
     url = BASE.rstrip('/') + '/' + path
     if query:
         url += '?' + urllib.parse.urlencode(query)
-    data, headers = None, {}
+    data, headers = None, dict(headers or {})
     if form is not None:
         data = urllib.parse.urlencode(form).encode()
         headers['Content-Type'] = 'application/x-www-form-urlencoded'
@@ -149,7 +150,8 @@ class T01Configuration(unittest.TestCase):
         r = call('add_image.php', method='OPTIONS')
         self.assertEqual(r.status, 200)
         self.assertEqual(r.header('Access-Control-Allow-Origin'), '*')
-        self.assertEqual(r.header('Access-Control-Allow-Headers'), '*')
+        self.assertIn('*', r.header('Access-Control-Allow-Headers'))
+        self.assertIn('X-Vigilo-Key', r.header('Access-Control-Allow-Headers'))
 
     def test_scope(self):
         r = call('get_scope.php', {'scope': '99_testville'})
@@ -481,7 +483,25 @@ class T06Resolutions(unittest.TestCase):
         self.assertRegex(res['token'], r'^R_[0-9A-F]{8}$')
         r = call('add_image.php', {'token': res['token'], 'secretid': res['secretid'], 'type': 'resolution'}, raw=PHOTO)
         self.assertEqual(r.status, 200, r.text)
-        self.assertEqual(call('get_photo.php', {'token': res['token'], 'type': 'resolution'}).status, 200)
+        # The photo is public only once the resolution is validated
+        photo = {'token': res['token'], 'type': 'resolution'}
+        r = call('get_photo.php', photo)
+        self.assertEqual((r.status, r.json()['error']['code']), (403, 'NOTALLOWED'))
+        self.assertEqual(call('get_photo.php', dict(photo, key=MODO)).status, 200)
+        send = lambda **more: call('add_image.php', dict({'token': res['token'], 'secretid': res['secretid'], 'type': 'resolution'}, **more), raw=PHOTO)
+        self.assertEqual(send().status, 200, 'not handled yet: the author can send another photo')
+        for status, public in [(2, 403), (3, 403), (1, 200)]:
+            sql("UPDATE obs_resolutions SET resolution_status = %d WHERE resolution_token = '%s'" % (status, res['token']))
+            self.assertEqual(call('get_photo.php', photo).status, public, status)
+            r = send()
+            self.assertEqual((r.status, r.json()['error']['code']), (403, 'ALREADYAPPROVED'), status)
+        self.assertEqual(send(key=MODO).status, 200)
+        # Handled before the photo was sent: accepted (not public), but not once validated
+        sql("UPDATE obs_resolutions SET resolution_status = 2, resolution_withphoto = 0 WHERE resolution_token = '%s'" % res['token'])
+        self.assertEqual(send().status, 200)
+        sql("UPDATE obs_resolutions SET resolution_status = 1, resolution_withphoto = 0 WHERE resolution_token = '%s'" % res['token'])
+        self.assertEqual(send().status, 403)
+        sql("UPDATE obs_resolutions SET resolution_status = 4, resolution_withphoto = 1 WHERE resolution_token = '%s'" % res['token'])
         statuses = {i['token']: i['status'] for i in call('get_issues.php').json()}
         self.assertEqual(statuses['TOKA0003'], 4, 'linked observation waits for the resolution to be validated')
         linked = sql("SELECT COUNT(*) FROM obs_resolutions_tokens t JOIN obs_resolutions r ON r.resolution_id = t.restok_resolutionid "
@@ -506,6 +526,67 @@ class T06Resolutions(unittest.TestCase):
     def test_resolution_validation(self):
         r = call('create_resolution.php', form={'comment': 'x'})
         self.assertEqual((r.status, r.json()['error']['code']), (400, 'PARAMNOTDEFINED'))
+
+    def test_number_of_observations(self):
+        many = ','.join('NOPE%04d' % i for i in range(51))
+        r = call('create_resolution.php', form={'tokenlist': many, 'time': '1700000000'})
+        self.assertEqual((r.status, r.json()['error']['code']), (400, 'TOOMANYOBSERVATIONS'))
+        r = call('create_resolution.php', {'key': ADMIN}, form={'tokenlist': many + ',TOKA0004', 'time': '1700000000'})
+        self.assertEqual(r.status, 200, 'not limited with a moderator key')
+        r = call('create_resolution.php', form={'tokenlist': ','.join(['TOKA0004'] * 60), 'time': '1700000000'})
+        self.assertEqual(r.status, 200, 'the same observation several times counts once')
+        self.assertEqual(sql("SELECT COUNT(*) FROM obs_resolutions_tokens t JOIN obs_resolutions r ON r.resolution_id = t.restok_resolutionid "
+                             "WHERE r.resolution_token = '%s'" % r.json()['token']), '1')
+
+
+class T06Validation(unittest.TestCase):
+    def refused(self, r, message=None):
+        self.assertEqual((r.status, r.json()['error']['code']), (400, 'PARAMINVALID'), message)
+
+    def stored(self, r, field):
+        self.assertEqual(r.status, 200, r.text)
+        return sql("SELECT %s FROM obs_list WHERE obs_token = '%s'" % (field, r.json()['token']))
+
+    def test_coordinates(self):
+        for value in ['43.6abc', 'abc', '43,6']:
+            self.refused(create(coordinates_lat=value), value)
+        self.refused(create(coordinates_lon='3.9 OR 1'))
+        self.assertEqual(create(coordinates_lat='10').status, 403, 'a number out of the scope: same answer as before')
+
+    def test_time(self):
+        now = int(time.time())
+        for value in ['abc', '1700000000abc', '-1', '1', '900000000', str(now + 3 * 86400), str((now + 3 * 86400) * 1000), '9' * 30]:
+            self.refused(create(time=value), value)
+            self.refused(call('create_resolution.php', form={'tokenlist': 'TOKA0004', 'time': value}), value)
+        for value, expected in [(str(now), now), (str(now * 1000 + 999), now), (str(now + 3600), now + 3600),
+                                ('946684800', 946684800), ('946684800000', 946684800)]:
+            self.assertEqual(self.stored(create(time=value), 'obs_time'), str(expected), value)
+
+    def test_category(self):
+        for value in ['999', '-2', '2abc', '70000']:
+            self.refused(create(categorie=value), value)
+        had = sql("SELECT COUNT(*) FROM obs_categories WHERE cat_id = 3")
+        self.assertEqual(had, '0')
+        sql("INSERT INTO obs_categories (cat_id, cat_name, cat_custom, cat_disabled) VALUES (3, '', 0, 1), (1999, 'Test', 1, 0)")
+        try:
+            self.assertEqual(self.stored(create(categorie='3'), 'obs_categorie'), '3', 'disabled: accepted')
+            self.assertEqual(self.stored(create(categorie='1999'), 'obs_categorie'), '1999', 'category of the instance')
+        finally:
+            sql("DELETE FROM obs_categories WHERE cat_id IN (3, 1999)")
+
+    def test_explanation_length(self):
+        text = "l'été " * 300
+        self.assertEqual(self.stored(create(explanation=text), 'CHAR_LENGTH(obs_explanation)'), '1000')
+        self.assertEqual(self.stored(create(explanation="l'été"), 'obs_explanation'), "l'été")
+
+    def test_edit_of_an_old_observation(self):
+        token = create().json()['token']
+        sql("UPDATE obs_list SET obs_time = 1000, obs_categorie = 999, obs_explanation = REPEAT('a', 1500) WHERE obs_token = '%s'" % token)
+        edit = dict(token=token, key=MODO, explanation='a' * 1500)
+        r = create(time='1000', categorie='999', **edit)
+        self.assertEqual(self.stored(r, "CONCAT(obs_time, ':', obs_categorie, ':', LENGTH(obs_explanation))"), '1000:999:1500')
+        self.refused(create(time='1001', categorie='999', **edit))
+        self.refused(create(time='1000', categorie='998', **edit))
 
 
 class T07Security(unittest.TestCase):
@@ -1815,6 +1896,149 @@ class T19EndDate(unittest.TestCase):
     def test_end_estimated_in_get_issues(self):
         issue = [i for i in call('get_issues.php').json() if i['token'] == 'TOKA0001']
         self.assertTrue(issue and 'end_estimated' in issue[0])
+
+
+class T21KeysAndLimits(unittest.TestCase):
+    """API keys (header, hash, expiry, photo pass), wrong tries and optional limits (0.0.44)"""
+    KEY = 'T21KEY0123456789ABCDEFGHIJ'
+
+    def setUp(self):
+        sql("DELETE FROM obs_rate_limit")
+        digest = hashlib.sha256(self.KEY.encode()).hexdigest()
+        sql("INSERT INTO obs_roles (role_key, role_name, role_owner, role_login, role_password, role_city) VALUES ('sha256:%s', 'moderator', 'T21', '', '', '')" % digest)
+        self.stored = 'sha256:' + digest
+
+    def tearDown(self):
+        sql("DELETE FROM obs_roles WHERE role_owner = 'T21'")
+        sql("DELETE FROM obs_rate_limit")
+        for param in ('vigilo_ratelimit_photo', 'vigilo_photo_max_megapixels', 'vigilo_panel_fixed_sizes'):
+            set_config(param, '0')
+
+    def acl(self, key):
+        return call('acl.php', headers={'X-Vigilo-Key': key}).json()
+
+    def test_key_header_and_hash(self):
+        self.assertEqual(call('acl.php', {'key': self.KEY}).json(), {'role': 'moderator'}, 'historical answer with ?key=')
+        self.assertEqual(self.acl(self.KEY)['role'], 'moderator')
+        self.assertEqual(self.acl(self.stored), {'role': False}, 'the stored hash is not a key')
+        self.assertEqual(call('get_issues.php', {'token': 'TOKA0002'}, headers={'X-Vigilo-Key': self.KEY}).json()[0]['token'], 'TOKA0002')
+        sql("UPDATE obs_roles SET role_key_expires = %d WHERE role_owner = 'T21'" % (time.time() - 10))
+        self.assertEqual(self.acl(self.KEY), {'role': False}, 'expired key')
+
+    def test_preflight(self):
+        r = call('approve.php', {'token': 'TOKA0002'}, method='OPTIONS')
+        self.assertEqual((r.status, r.body), (200, b''))
+        self.assertIn('X-Vigilo-Key', r.header('Access-Control-Allow-Headers'))
+        self.assertEqual(r.header('Access-Control-Allow-Origin'), '*')
+
+    def test_photo_pass(self):
+        answer = self.acl(self.KEY)
+        photo = {'token': 'TOKA0004'}
+        self.assertNotEqual(call('get_photo.php', photo).status, 200)
+        self.assertEqual(call('get_photo.php', dict(photo, pkey=answer['photo_pass'])).status, 200)
+        plain = call('generate_panel.php', photo).body
+        self.assertNotEqual(call('generate_panel.php', dict(photo, pkey=answer['photo_pass'])).body, plain, 'not pixelated with the pass')
+        self.assertEqual(call('generate_panel.php', photo).body, plain, 'the pass does not fill the public cache')
+        self.assertEqual(call('generate_panel.php', dict(photo, pkey=answer['photo_pass'][:-1] + 'z')).body, plain)
+        role, exp, sig = answer['photo_pass'].split('-')
+        self.assertNotEqual(call('get_photo.php', dict(photo, pkey='%s-%d-%s' % (role, int(exp) + 1, sig))).status, 200)
+        self.assertEqual(call('approve.php', {'token': 'TOKA0004', 'pkey': answer['photo_pass']}).status, 403, 'photos only')
+        sql("UPDATE obs_roles SET role_key = 'sha256:%064d' WHERE role_owner = 'T21'" % 0)
+        self.assertNotEqual(call('get_photo.php', dict(photo, pkey=answer['photo_pass'])).status, 200, 'pass stopped with the key')
+
+    def test_wrong_keys_limited(self):
+        codes = [call('acl.php', {'key': 'WRONG%d' % i}).status for i in range(31)]
+        self.assertEqual(codes, [200] * 30 + [429])
+        self.assertEqual(call('approve.php', {'token': 'TOKA0002', 'key': 'WRONG'}).status, 429)
+        # Behind a proxy that is not declared, every visitor has the same address: nobody is blocked
+        # (127.0.0.1 is a private address, like the one of a proxy)
+        self.assertEqual(call('acl.php', {'key': self.KEY}, headers={'X-Forwarded-For': '1.1.1.1'}).status, 200)
+
+    def test_wrong_secretid_limited(self):
+        r = create()
+        self.assertRegex(r.json()['secretid'], '^[0-9a-f]{32}$')
+        query = {'token': r.json()['token'], 'secretid': 'WRONG'}
+        r1 = call('add_image.php', query, raw=PHOTO)
+        self.assertNotIn('WRONG', r1.text)
+        self.assertEqual([call('delete.php', query).status for _ in range(30)], [400] * 29 + [429])
+        self.assertEqual(call('delete.php', dict(query, secretid=r.json()['secretid'])).status, 429)
+
+    def test_optional_photo_limits(self):
+        def send():
+            r = create().json()
+            return call('add_image.php', {'token': r['token'], 'secretid': r['secretid']}, raw=SCENE)
+        self.assertEqual([send().status for _ in range(4)], [200] * 4, 'off by default')
+        set_config('vigilo_ratelimit_photo', '2')
+        self.assertEqual([send().status for _ in range(3)], [200, 200, 429])
+        set_config('vigilo_ratelimit_photo', '0')
+        # Header of a JPEG announcing 65000 x 65000 pixels
+        i = 2
+        while SCENE[i + 1] not in (0xC0, 0xC2):
+            i += 2 + struct.unpack('>H', SCENE[i + 2:i + 4])[0]
+        huge = SCENE[:i + 5] + struct.pack('>HH', 65000, 65000) + SCENE[i + 9:]
+        set_config('vigilo_photo_max_megapixels', '25')
+        self.assertEqual(send().status, 200)
+        r = create().json()
+        r = call('add_image.php', {'token': r['token'], 'secretid': r['secretid']}, raw=huge)
+        self.assertEqual((r.status, r.json()['error']['code']), (400, 'PHOTOTOOLARGE'))
+
+    def test_optional_panel_sizes(self):
+        self.assertEqual(jpeg_size(call('generate_panel.php', {'token': 'TOKA0001', 's': '123'}).body)[0], 123)
+        set_config('vigilo_panel_fixed_sizes', '1')
+        self.assertEqual(jpeg_size(call('generate_panel.php', {'token': 'TOKA0001', 's': '123'}).body)[0], 150)
+        self.assertEqual(jpeg_size(call('generate_panel.php', {'token': 'TOKA0001', 's': '151'}).body)[0], 400)
+
+
+class T22ResolutionFollowUp(unittest.TestCase):
+    """get_resolutions.php (#388)"""
+
+    def setUp(self):
+        sql("DELETE FROM obs_rate_limit")
+
+    def test_follow_up(self):
+        tokens = []
+        for _ in range(3):
+            r = create().json()
+            self.assertEqual(call('add_image.php', {'token': r['token'], 'secretid': r['secretid']}, raw=PHOTO).status, 200)
+            tokens.append(r['token'])
+        for token in tokens[:2]:
+            call('approve.php', {'token': token, 'key': ADMIN})
+        self.assertEqual(call('get_resolutions.php', {'token': tokens[0]}).json(), {'token': tokens[0], 'resolutions': []})
+        res = call('create_resolution.php', form={'tokenlist': ','.join(tokens), 'time': '1700000300', 'comment': 'Fait <b>'}).json()
+        call('add_image.php', {'token': res['token'], 'secretid': res['secretid'], 'type': 'resolution'}, raw=PHOTO)
+        answer = call('get_resolutions.php', {'token': tokens[0]})
+        self.assertEqual(answer.header('Access-Control-Allow-Origin'), '*')
+        item = answer.json()['resolutions'][0]
+        self.assertEqual((item['status'], item['photo'], item['comment']), (4, None, ''), 'nothing unchecked before the validation')
+        self.assertNotIn(res['token'], answer.text)
+        self.assertEqual(sorted(item['observations']), sorted(tokens[:2]), 'published observations only')
+        self.assertEqual([h['status'] for h in item['history']], [4])
+
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+        def admin(path, data=None):
+            body = urllib.parse.urlencode(data).encode() if data else None
+            return opener.open(BASE + '/admin/' + path, data=body, timeout=30).read().decode()
+
+        def csrf(page):
+            return re.search(r'name="csrf-token" content="([a-f0-9]+)"', page).group(1)
+        login = re.search(r'name="csrf_token" value="([a-f0-9]+)"', admin('login.php')).group(1)
+        page = admin('login.php', {'login': 'admin', 'password': 'vigilo-test', 'csrf_token': login})
+        rid = sql("SELECT resolution_id FROM obs_resolutions WHERE resolution_token = '%s'" % res['token'])
+        admin('index.php?page=resolutions&action=resolve&new_status=1&resolutionid=' + rid, {'csrf_token': csrf(page)})
+        item = call('get_resolutions.php', {'token': tokens[1]}).json()['resolutions'][0]
+        self.assertEqual((item['status'], item['photo'], item['comment']), (1, res['token'], 'Fait <b>'))
+        self.assertEqual([h['status'] for h in item['history']], [4, 1])
+        admin('index.php?page=resolutions&action=delete&resolutionid=' + rid, {'csrf_token': csrf(page)})
+        self.assertEqual(call('get_resolutions.php', {'token': tokens[0]}).json()['resolutions'], [])
+        self.assertEqual(sql("SELECT COUNT(*) FROM obs_resolutions_history WHERE history_resolutionid = " + rid), '0')
+
+    def test_not_published(self):
+        r = create().json()
+        for token in (r['token'], 'NOPE', "' OR 1=1 -- "):
+            self.assertEqual(call('get_resolutions.php', {'token': token}).status, 404)
+        self.assertEqual(call('get_resolutions.php').status, 400)
 
 
 def main():

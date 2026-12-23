@@ -43,6 +43,11 @@ $log      = function ($message) use (&$steps) {
 };
 
 $runtime = vigilo_runtime();
+try {
+    vigilo_move_old_backups();
+} catch (Exception $e) {
+    $messages[] = array('warning', $e->getMessage());
+}
 $release = vigilo_latest_release(isset($_POST['refresh']));
 
 /* Actions */
@@ -187,6 +192,9 @@ docker compose up -d</pre>
       <p>La mise à jour télécharge l'archive publiée sur GitHub, vérifie son intégrité<?= VIGILO_RELEASE_PUBLIC_KEY !== '' ? ' et sa signature' : '' ?>,
       sauvegarde le code et la base de données, installe les fichiers, applique les migrations puis vérifie que l'instance répond.
       En cas d'échec, la version actuelle est restaurée.</p>
+      <?php if ($backups_dir = vigilo_backups_dir(false)) { ?>
+      <p class="small text-body-secondary">Les 3 dernières sauvegardes sont conservées sur le serveur, dans <code class="text-break"><?= h($backups_dir) ?></code>. Elles contiennent toute la base : ne les rendez pas accessibles depuis le web.</p>
+      <?php } ?>
       <form method="POST" class="row g-2 align-items-end">
         <?= csrf_field() ?>
         <input type="hidden" name="version" value="<?= h($last_version) ?>">

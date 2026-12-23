@@ -32,6 +32,10 @@ if (!isset($_SESSION['login']) || !isset($_SESSION['role']) || !in_array($_SESSI
 }
 
 require_once('../includes/common.php');
+if (!vigilo_session_valid($db)) {
+    http_response_code(403);
+    exit;
+}
 require_once('../includes/functions.php');
 require_once('../includes/images.php');
 require_once('../includes/handle.php');
@@ -49,7 +53,15 @@ if ($type == 'obs') {
     }
     $path = dirname(__FILE__) . '/../' . $config['DATA_PATH'] . 'images/' . $token . '.jpg';
 } else {
-    if (!isResolutionTokenExists(mysqli_real_escape_string($db, $token))) {
+    // A citystaff: resolutions having an observation in their cities
+    $res_id = getResolutionIdByResolutionToken(mysqli_real_escape_string($db, $token));
+    $cities = $_SESSION['role'] == 'citystaff' ? getRoleCityIds($db, $_SESSION['login']) : null;
+    if ($res_id && $cities !== null) {
+        $query  = $cities ? mysqli_query($db, "SELECT 1 FROM obs_resolutions_tokens INNER JOIN obs_list ON obs_id = restok_observationid
+                                               WHERE restok_resolutionid = " . intval($res_id) . " AND obs_city IN (" . implode(',', array_map('intval', $cities)) . ") LIMIT 1") : null;
+        $res_id = $query && mysqli_num_rows($query) ? $res_id : false;
+    }
+    if (!$res_id) {
         http_response_code(404);
         exit;
     }

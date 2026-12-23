@@ -30,9 +30,11 @@ chaque instance peut en désactiver et ajouter les siennes (voir [Catégories](#
 | `citystaff` | Panneau d'administration limité à l'accueil, aux observations et aux résolutions des villes associées au compte (statuts « prise en compte », « en cours »), et à la consultation des problèmes qui ont des observations dans ces villes. |
 | `guest` | Compte sans droit (en attente d'attribution). |
 
-Chaque compte a une **clé API**, générée à sa création et régénérable dans l'admin (page **Comptes**), passée en
-paramètre `key` aux appels qui le demandent : c'est la clé que le modérateur saisit dans l'application web. Un compte
-sans login ne sert qu'avec sa clé.
+Chaque compte a une **clé API**, générée à sa création et régénérable dans l'admin (page **Comptes**), affichée une seule
+fois (seule son empreinte est enregistrée), avec une date de fin facultative ; elle est envoyée dans l'en-tête `X-Vigilo-Key`
+(ou le paramètre `key`) aux appels qui le demandent : c'est la clé que le modérateur saisit dans l'application web. Un compte
+sans login ne sert qu'avec sa clé. Les comptes qui se connectent au panneau (`admin`, `citystaff`) peuvent activer une **double
+authentification** (facultative). Un `citystaff` ne modifie une résolution que si toutes ses observations sont dans ses villes.
 Panneau d'administration et ajout de modérateurs : [guide d'administration](https://vigilo.city/fr/documentation/administration/) sur vigilo.city.
 
 ## Catégories
@@ -135,6 +137,12 @@ les consultent en lecture seule (problèmes ayant des observations dans leurs vi
   [SGBlur](https://github.com/cquest/sgblur), convient.
 
 Voir aussi le [glossaire](GLOSSAIRE.md) et l'[API REST](REST_API.md).
+
+## Suivi des résolutions
+
+Chaque changement d'état d'une résolution est daté (`obs_resolutions_history`). L'application web affiche ce suivi dans
+l'observation (`get_resolutions.php`), avec les autres observations concernées ; la photo de la résolution n'y apparaît
+qu'une fois la résolution **validée**.
 
 ## Webhooks
 

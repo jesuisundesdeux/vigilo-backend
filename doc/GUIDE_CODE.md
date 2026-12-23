@@ -91,11 +91,12 @@ echo json_encode(array('status' => '0'));
      suivants permis (`nextstatus`), utilisé par la page Résolutions de l'admin.
 2. **En-têtes** : chaque route envoie elle-même `BACKEND_VERSION: x.y.z` (nom d'en-tête historique avec un « _ »), son
    `Content-Type` et, pour la plupart, `Access-Control-Allow-Origin: *` (voir le tableau de la section 3). Il n'y a pas
-   de gestion générale du pré-vol CORS : seule `add_image.php` répond aux requêtes `OPTIONS`.
+   d'en-tête commun. Le pré-vol CORS (`OPTIONS`) de toutes les routes publiques est traité au début de `common.php`
+   (en-tête `X-Vigilo-Key` autorisé).
 3. **Paramètres** : lus directement dans `$_GET` / `$_POST`, échappés avec `mysqli_real_escape_string($db, …)` ou
    convertis (`intval`) avant d'entrer dans une requête SQL.
-4. **Authentification** : il n'y a pas de session pour l'API. Les appels privilégiés passent la clé d'un compte en
-   paramètre `key` ; `getrole($key, $acls)` renvoie le nom du rôle (`admin`, `moderator`, `citystaff`, `guest`) ou
+4. **Authentification** : il n'y a pas de session pour l'API. Les appels privilégiés passent la clé d'un compte dans
+   l'en-tête `X-Vigilo-Key` ou en paramètre `key` (`vigilo_request_key()`) ; `getrole($key, $acls)` renvoie le nom du rôle (`admin`, `moderator`, `citystaff`, `guest`) ou
    `False`. L'auteur d'une observation est reconnu par son `secretid`.
 5. **Erreurs** : `jsonError($prefix, $message, $code, $http_status, $severity = "FATAL")` écrit
    `[FATAL] PREFIX: CODE - message` dans le journal PHP, puis, si la sévérité est `FATAL`, envoie le code HTTP et le
@@ -125,15 +126,15 @@ echo json_encode(array('status' => '0'));
    (`httponly`, `SameSite=Lax`, `secure` si HTTPS ou `X-Forwarded-Proto: https`), `session.use_strict_mode`, expiration
    après 8 heures d'inactivité (`$_SESSION['last_activity']`).
 2. `vigilo_admin_headers()` : `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
-   `Referrer-Policy: same-origin`, `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self'`
+   `Referrer-Policy: same-origin`, `Strict-Transport-Security` en https, et une `Content-Security-Policy` : scripts de l'admin et scripts en ligne portant le nonce de la page (`csp_nonce()`) seulement, pas d'attribut `onclick`
    (pas de `script-src` : les scripts en ligne des pages fonctionnent).
 3. Sans `$_SESSION['login']` et `$_SESSION['role']` : redirection vers `login.php`.
 4. Inclusion de `common.php`, `functions.php`, `handle.php`, `webhooks.php`.
 5. Tableau **`$menu`** : `page => array(icon, name, access)` ; `access` est la liste des rôles autorisés. Une page
    absente du menu ou un `page` inconnu donne `dashboard`.
 6. `$page_allowed = in_array($_SESSION['role'], $menu[$page_name]['access'], true)`.
-7. `csrf_protect_request()` : toute requête POST, ou GET portant un paramètre `action`, doit contenir le jeton CSRF de
-   la session (`csrf_token`, en POST ou en GET). Sinon `$_POST` est vidé et `$_GET['action']` supprimé : la page
+7. `csrf_protect_request()` : toute modification est une requête **POST** avec le jeton CSRF de la session
+   (`csrf_token`) ; un GET portant un paramètre `action` est refusé. Sinon `$_POST` est vidé et `$_GET['action']` supprimé : la page
    s'affiche normalement, avec l'avertissement « Action ignorée : jeton de sécurité absent ou expiré ».
 8. Indicateur du menu : nombre d'observations complètes en attente de modération (la première configuration est
    suivie à l'accueil, voir `dashboard.php` en §4.1).
@@ -162,6 +163,17 @@ constant). En cas de succès : `session_regenerate_id(true)`, `$_SESSION = array
 **Déconnexion** (`app/admin/logout.php`) : uniquement en POST avec jeton CSRF valide (bouton du menu), puis
 redirection vers `login.php`.
 
+**Session et compte** : `vigilo_session_open($role)` enregistre dans la session `role_id` et une empreinte du mot de passe ;
+`vigilo_session_valid($db)`, appelée juste après `common.php` par `index.php`, `photo.php`, `report.php` et
+`problem_report.php`, relit le compte à chaque requête : supprimé, rôle, login ou mot de passe changé → session fermée. Durée
+maximale : `VIGILO_SESSION_MAX_HOURS` (24 h).
+
+**Double authentification** (facultative, par compte ; `includes/totp.php`, page `inc/security.php`) : TOTP (RFC 6238, SHA-1, 6 chiffres,
+30 s, un pas de tolérance). Si `role_totp_secret` est rempli, `login.php` garde seulement `totp_role_id` dans la session après
+le mot de passe (10 minutes, aucune page ouverte) et demande le code ; les échecs comptent dans le même blocage que les
+mots de passe. `role_totp_last` empêche de réutiliser un code ; les codes de secours (`role_totp_recovery`) sont hachés et à
+usage unique.
+
 **Photos de l'admin** (`app/admin/photo.php`) : voir section 6.5.
 
 ---
@@ -188,7 +200,11 @@ compter les visiteurs uniques par jour.
 | `distance($lat1, $lng1, $lat2, $lng2, $unit = 'k')` | Distance orthodromique (rayon 6 378 137 m), en km par défaut, en mètres avec tout autre `$unit` (le code passe `'m'`). | `get_issues`, `sameas` |
 | `delete_token_cache($token)` | Supprime `caches/<token>*` (images pixelisées de `generate_panel.php`). | approbation, modification, suppression, ajout de photo |
 | `parseAdminDateTime($date, $time)` | Timestamp depuis `jj/mm/aaaa` et `hh:mm`, `False` si invalide (format strict, avertissements de `DateTime` refusés). | admin (observations, résolutions) |
-| `getrole($privatekey, $acls)` | Nom du rôle de la clé, `False` si clé vide ou inconnue. | toutes les routes à clé |
+| `getrole($privatekey, $acls)` | Nom du rôle de la clé, `False` si clé vide, inconnue ou expirée. | toutes les routes à clé |
+| `vigilo_request_key()` | Clé de la requête : en-tête `X-Vigilo-Key`, sinon `$_GET['key']`, sinon `null`. | toutes les routes à clé |
+| `role_key_hash($key)`, `role_key_hint($key)`, `role_key_matches($key, $stored)`, `role_key_sql($db, $key)` | Clés enregistrées sous la forme `sha256:<empreinte>` (`obs_roles.role_key`) avec leurs 4 premiers et derniers caractères (`role_key_hint`) ; une clé insérée en clair à la main fonctionne encore. | clés, admin (Comptes, installation) |
+| `photo_pass_create($db, $key)`, `photo_pass_valid($db, $pass)` | Laissez-passer pour les photos (`pkey`) : `<role_id>-<expiration>-<HMAC>`, 24 h, lié à la clé et au rôle. | `acl`, `get_photo`, `generate_panel` |
+| `vigilo_secret_id()`, `vigilo_config_int($db, $param, $default)`, `vigilo_curl_protocols($ch, $url)` | `secretid` (128 bits aléatoires) ; réglage entier ; redirections limitées à https quand l'adresse de départ est en https. | création, réglages, téléchargements |
 | `vigilo_street_name($address)`, `vigilo_street_key($address)`, `vigilo_count_streets($addresses)`, `vigilo_ascii_lower($text)`, `vigilo_street_types()`, `vigilo_street_type_normalize($street)` | **Rues des observations** (admin, rapports, problèmes ; pas l'API publique) : rue sans numéro (`5`, `5 bis`, `12-14`, `7b`, virgule) et espaces réduits ; type de voie en toutes lettres avec une majuscule, premier mot seulement et jamais seul (0.0.37 : « rue » → « Rue », « bd » → « Boulevard », « av. » → « Avenue », « rte » → « Route »… ; même liste en JavaScript dans `js/street-lines.js`, `window.vigiloStreetType`, utilisée par la clé de `problem-map.js` et la recherche Overpass) ; clé de comparaison sans casse, accents, espaces ni ponctuation, type développé (« avenue de lodève » = « Avenue De Lodeve » = « 5 av. de lodeve ») ; décompte par rue sous l'orthographe la plus fréquente, trié. | `report.php`, `problems.php`, admin |
 | `flatstring($string)` | Minuscules, sans espaces ni tirets : comparaison souple des noms de villes et des adresses. | `create_issue`, `sameas`, admin |
 | `sameas($token, $filter)` | Tokens des observations « similaires » à `$token` : même catégorie (`fcategorie`), même ville (`faddress`), puis même adresse aplatie **ou** distance < `$filter['distance']` m (`fdistance`). Parcourt toutes les observations correspondantes en PHP. | recherche « Similaires » de l'admin (l'application web applique les mêmes règles, `similar-issues.js`) |
@@ -225,7 +241,7 @@ quels dans le SQL** (code ancien) ; l'appelant doit les avoir échappés ou conv
 | `addResolution($fields, $obsidlist)` | Insère une résolution (`$fields` déjà échappés) puis la lie à chaque observation ; `False` si la liste est vide. |
 | `addObsToResolution($obsid, $resid)`, `delObsToResolution($obsid, $resid)` | Lien observation ↔ résolution ; la suppression du dernier lien supprime la résolution orpheline. |
 | `delResolution($resid)` | Retire toutes les observations (donc supprime la résolution). |
-| `updateResolution($fields, $resid)` | Met à jour `resolution_comment`, `resolution_time`, `resolution_status` (seules clés retenues). Passer au statut 1 (résolue) lève une `Exception` si la date est 0 ou si une des observations figure dans plusieurs résolutions. Vide le cache des observations liées. |
+| `updateResolution($fields, $resid)` | Met à jour `resolution_comment`, `resolution_time`, `resolution_status` (seules clés retenues). Passer au statut 1 (résolue) lève une `Exception` si la date est 0 ou si une des observations figure dans plusieurs résolutions. Vide le cache des observations liées. Un changement d'état ajoute une ligne à `obs_resolutions_history` (`addResolutionHistory()`, aussi appelée par `addResolution()`). |
 | `getResolutionObservations($resid)`, `getDuplicateObsIdsInResolutions()` | Observations d'une résolution ; observations présentes dans plusieurs résolutions. |
 | `flushImagesCacheResolution($resid)` | `delete_token_cache` de chaque observation de la résolution. |
 | `getResolutionStatus($obsid)` | Statut le plus avancé des résolutions de l'observation (0 sans résolution) ; badge de la page Observations de l'admin (Résolue, Indiquée résolue, En cours de résolution, Prise en compte). |
@@ -237,7 +253,10 @@ quels dans le SQL** (code ancien) ; l'appelant doit les avoir échappés ou conv
 | `h($value)` | `htmlspecialchars(…, ENT_QUOTES, 'UTF-8')` : échappement de toute sortie HTML de l'admin. |
 | `vigilo_is_https()` | HTTPS direct ou derrière un proxy (`X-Forwarded-Proto`). |
 | `vigilo_session_start()`, `vigilo_admin_headers()` | Voir 1.3. |
-| `csrf_token()`, `csrf_field()`, `csrf_query()`, `csrf_valid()`, `csrf_protect_request()` | Jeton CSRF de session (64 caractères hexadécimaux) : champ caché pour les formulaires, suffixe `&csrf_token=…` pour les liens d'action, vérification `hash_equals`. |
+| `csrf_token()`, `csrf_field()`, `csrf_query()`, `csrf_valid()`, `csrf_protect_request()` | Jeton CSRF de session (64 caractères hexadécimaux) : champ caché pour les formulaires, vérification `hash_equals`. `csrf_query()` ajoute `&_post=1` aux liens d'action : `admin.js` les envoie en POST avec le jeton (balise `meta[name=csrf-token]`). |
+| `vigilo_session_open($role)`, `vigilo_session_valid($db)`, `csp_nonce()` | Voir 1.3. |
+| `vigilo_proxy_undeclared()` | Vrai si la requête vient d'une adresse privée pour un visiteur d'adresse publique (`X-Forwarded-For`) ou de Cloudflare : proxy non déclaré, avertissement sur l'accueil. |
+| `auth_guard($db, $kind, $prefix)`, `auth_failed($db, $kind)`, `auth_blocked($db, $kind)` | Essais de clé (`bad_key`) et de `secretid` (`bad_secret`) : 429 après 30 échecs par IP en 10 minutes. Sans effet derrière un proxy non déclaré (tous les visiteurs auraient la même adresse). |
 | `vigilo_client_ip()` | `$_SERVER['REMOTE_ADDR']` (derrière un proxy, c'est Apache `mod_remoteip` qui le corrige, voir `config/remoteip.conf` ; autres proxys : variable `VIGILO_TRUSTED_PROXIES`, écrite par l'entrypoint dans `remoteip-proxies.conf`). |
 | `login_is_throttled($db, $login)`, `login_failures()`, `login_record_failure()`, `login_clear_failures()` | Limitation des connexions, table `obs_login_attempts` : refus après 5 échecs pour le couple login + IP, ou 10 échecs pour le login **ou** l'IP, sur 15 minutes. Les tentatives de plus de 24 h sont purgées à chaque échec. |
 | `audit_log($action, $target = '', $details = '', $login = null, $role = null)` | Ligne dans `obs_audit_log` avec login, rôle et IP ; `$details` tableau → JSON ; tronqué à 2 000 caractères. Login et rôle viennent de la session, sauf si `$login`/`$role` sont fournis : les routes publiques `approve.php` et `delete.php` (modération par clé, sans session) les passent pour journaliser le modérateur (`role_login_for_key($db, $key)`). |
@@ -378,10 +397,11 @@ Paramètres et formats de réponse : [REST_API.md](REST_API.md). Ce qui suit dé
 | `get_banner.php` | GET | — | oui | JSON (`{"banners": [...]}`) | public |
 | `get_issues.php` | GET | `handle` | oui | JSON, CSV ou GeoJSON | public, clé pour les non approuvées |
 | `create_issue.php` | POST | `security` | oui | JSON | public (anti-spam), clé pour modifier |
-| `add_image.php` | POST, OPTIONS | `images`, `blur`, `handle` | oui + `Allow-Headers: *` | JSON | `secretid`, clé |
+| `add_image.php` | POST, OPTIONS | `images`, `blur`, `handle` | oui | JSON | `secretid`, clé |
 | `approve.php` | GET | `webhooks` | oui | JSON | clé admin/modérateur |
 | `delete.php` | GET | — | oui | JSON | `secretid` ou clé |
 | `create_resolution.php` | POST | `handle`, `security` | oui | JSON | public (anti-spam) |
+| `get_resolutions.php` | GET | — | oui | JSON | public (observation approuvée) |
 | `get_photo.php` | GET | `handle` | oui | `image/png` (contenu JPEG) | public si approuvée, clé sinon |
 | `generate_panel.php` | GET | `images`, `handle` | **non** | `image/jpeg` | public (pixelisée), `secretid` ou clé |
 | `index.php` | GET | — | — | redirection vers https://vigilo.city | — |
@@ -395,12 +415,15 @@ Il n'y a plus de `install.php` (0.0.31) : la première installation passe par l'
    relu en base. Sans clé valide, un `token` envoyé est ignoré et une nouvelle observation est créée.
 2. **Anti-spam** (création seulement, hors admin/modérateur) : si `vigilo_ratelimit_create` > 0,
    `api_rate_limited($db, 'create_issue', N, 600)` ; au-delà, `Retry-After: 600` et erreur `RATELIMITED` (429).
-3. Nouvelle observation : `secretid = str_replace('.', '', uniqid('', true))`, `token = tokenGenerator(4)`.
+3. Nouvelle observation : `secretid = vigilo_secret_id()`, `token = tokenGenerator(4)`.
 4. Champs obligatoires `coordinates_lat`, `coordinates_lon`, `categorie`, `address`, `time`, `scope` (absents :
    `PARAMNOTDEFINED` 400 ; vides : `PARAMEMPTY` 400). Une modification doit renvoyer tous les champs.
-5. `time` de 13 chiffres (millisecondes) divisé par 1000.
-6. `comment` : émojis retirés, **tronqué à 50 caractères**, puis échappé. `explanation` : échappé puis émojis retirés
-   (pas de limite). `version` : version de l'application, stockée dans `obs_app_version`.
+5. Contrôles (0.0.44), `PARAMINVALID` 400 : coordonnées numériques ; `time` lu par `vigilo_posted_time()` (secondes ou
+   millisecondes, entre 2000 et le lendemain) ; `categorie` connue de l'instance (`category_exists()` : désactivées
+   comprises, toujours vrai si la liste nationale est illisible ; une nouvelle catégorie nationale est connue au plus tard
+   une heure après, durée du cache). Une modification peut renvoyer telles quelles la date et la catégorie enregistrées.
+6. `comment` : émojis retirés, **tronqué à 50 caractères**, puis échappé. `explanation` : émojis retirés, coupée à 1 000 caractères à la création
+   (`VIGILO_EXPLANATION_MAX_LENGTH`), puis échappée. `version` : version de l'application, stockée dans `obs_app_version`.
 7. Le scope doit exister dans `obs_scopes` (`UNKNOWSCOPE` 400).
 8. **Ville** : `cityid` numérique existant → `obs_city` ; inconnu → avertissement journalisé seulement (`CITYNOTFOUND`,
    sévérité `WARNING`). Sinon (0.0.36) `address_fix()` de `includes/addresses.php` : `cityname`, ou la dernière partie
@@ -426,7 +449,7 @@ Il n'y a plus de `install.php` (0.0.31) : la première installation passe par l'
     → fixé à la publication (voir `approve.php`), mode `none` → 0. Écrit dans `obs_end_estimated`.
 13. Réponse `{"token", "status": 0, "secretid", "group": 0}` (`group` est un champ historique toujours à 0).
 
-Le commentaire et l'explication sont aussi écrits dans le journal PHP (`error_log("Comment: …")`).
+Le contenu du commentaire et de l'explication n'est jamais écrit dans le journal PHP (0.0.44).
 
 ### 3.3 `add_image.php` — photo d'une observation ou d'une résolution
 
@@ -437,7 +460,8 @@ Le commentaire et l'explication sont aussi écrits dans le journal PHP (`error_l
    (`TOKENNOTEXIST` 400) ; si l'observation est déjà approuvée (`obs_approved = 1`) et que la clé n'est pas
    admin/modérateur, refus `ALREADYAPPROVED` 403 (une photo publiée ne peut plus être remplacée sans modération).
    `type=resolution` : fichier `images/resolutions/<token [A-Za-z0-9_]>.jpg`, répertoire créé si besoin,
-   `RESOLTOKENNOTEXIST` 400.
+   `RESOLTOKENNOTEXIST` 400 ; sans clé admin/modérateur, `ALREADYAPPROVED` 403 si la résolution est validée, ou déjà
+   traitée (état autre que 4) avec une photo.
 4. Le téléversement est écrit dans un **fichier temporaire** `<fichier>.upload-<hex>` : la photo en place n'est
    remplacée que par une image valide.
 5. Contrôles : JPEG (`FILETYPENOTSUPPORTED` 400), `isGoodImage` (`FILECORRUPTED` 500) ; le fichier temporaire est
@@ -535,7 +559,8 @@ retire pas l'observation de ses résolutions** (voir section 10).
 
 Anti-spam identique à la création (type `create_resolution`, exemption pour la seule clé admin). Le `token` posté est
 ignoré (« FIXME : consider updates ») : un token `R_` + 8 hexadécimaux et un `secretid` sont toujours générés.
-`tokenlist` (tokens séparés par des virgules) et `time` obligatoires ; `comment` tronqué à 50 caractères. Les tokens
+`tokenlist` (tokens séparés par des virgules, sans doublon, 50 au plus sans clé admin/modérateur :
+`VIGILO_RESOLUTION_MAX_OBSERVATIONS`, `TOOMANYOBSERVATIONS` 400) et `time` (`vigilo_posted_time()`, `PARAMINVALID` 400) obligatoires ; `comment` tronqué à 50 caractères. Les tokens
 inconnus sont ignorés ; si aucun n'est valide, `FUNCTIONERROR` 500. La résolution est créée avec le **statut 4**
 (« indiquée comme résolue », à valider dans l'admin). Réponse `{"token", "secretid"}`. La photo est envoyée ensuite par
 `add_image.php?type=resolution`.
@@ -543,9 +568,16 @@ inconnus sont ignorés ; si aucun n'est valide, `FUNCTIONERROR` 500. La résolut
 ### 3.8 `get_photo.php` — photo originale
 
 `type=obs` : 404 `TOKENNOTFOUND` si le token n'existe pas ; photo servie si l'observation est approuvée ou si la clé
-est admin/modérateur, ou avec un lien signé valide (`exp`, `sig` : `photo_signed_valid()` de `functions.php`, depuis 0.0.26), sinon `NOTALLOWED` 403. `type=resolution` : toujours considérée comme approuvée. Photo absente :
+est admin/modérateur, ou avec un lien signé valide (`exp`, `sig` : `photo_signed_valid()` de `functions.php`, depuis 0.0.26), sinon `NOTALLOWED` 403. `type=resolution` : publique seulement si la
+résolution est validée (état 1), sinon mêmes règles (depuis 0.0.44). Photo absente :
 `PHOTONOTFOUND` 404 en JSON. L'image est relue et réencodée par GD (`imagejpeg`) mais l'en-tête annonce `image/png`
 (comportement figé par les tests de contrat).
+
+### 3.8 bis `get_resolutions.php` — suivi des résolutions (#388)
+
+404 si l'observation n'est pas approuvée. Pour chaque résolution d'état non nul : état, date, historique
+(`obs_resolutions_history`), tokens des observations approuvées. Ce qui vient d'un citoyen et n'est pas encore vérifié n'est pas
+renvoyé : `photo` seulement à l'état 1 (validée), `comment` vide à l'état 4.
 
 ### 3.9 `generate_panel.php` — image publique d'une observation
 
@@ -593,7 +625,7 @@ Toutes les actions sont protégées par le jeton CSRF (1.3) ; les liens d'action
 | `problems.php` | admin, citystaff (lecture seule) | **Problèmes** (`includes/problems.php`). Citystaff (`$readonly`) : `$_POST` vidé, `action` et `edit` ignorés ; liste et fiche limitées aux problèmes ayant des observations dans ses villes (`getRoleCityIds()`, `problem_city_condition()`), et à ces observations ; pas de formulaire, comptage, rattachement, détachement, notes, suggestions ni arbitrage. Admin : cadre **Suggestions** (calculées sur demande, « Créer le problème » ouvre le formulaire prérempli : `edit=new&suggestion=1&title=&catid=&lat=&lon=&radius=&start=&tokens=` ; 0.0.38 : `archived=1`, `resolved=1`, `city=<id>` selon les filtres de la recherche, gardés par le formulaire (champs cachés `include_archived`, `include_resolved`, `only_city`, note sous la carte) puis appliqués au comptage de la fenêtre `#attachModal` et à la carte de la fiche (`problem_admin_attach_filters()`, ville connue seulement ; case « Seulement à <ville> » du cadre de rattachement), « Ignorer » ; les observations `tokens` (200 au plus, publiées) sont affichées sur la carte du formulaire, gardées dans le champ caché `reference_tokens`, et leurs rues proposées), cadre **À arbitrer** (`problems_ambiguous()`, un bouton par problème candidat), liste triée par priorité puis date de modification, recherche `q` (titre, description, `LIKE` échappé), filtres `status` (`active` par défaut, `all` pour tous, ou un statut), `priority`, `category` (`FIND_IN_SET`), nombre d'observations rattachées, onglet **Carte** (`tab=map`, mêmes filtres : `problem_admin_map_data()`, carte `data-problems-map` de `js/problem-map.js`, une couleur par problème `problem_admin_map_color()` (teintes espacées de l'angle d'or, selon l'ordre de la liste) et légende des problèmes, contour en pointillés pour un problème résolu ou clos (`active`), problème de rues = ses rues surlignées, ses observations rattachées servant de zone de recherche et de repli si aucune rue n'est trouvée ; sans observation, rues cherchées dans leur ville ; la vue est fixée avant l'ajout des couches), bouton **Diffuser** par ligne (grisé si `webhooks_for_event()` ne trouve aucun webhook actif de `problem.broadcast`) ; **fiche** d'un problème (`view=<id>` : informations, carte en lecture seule `data-problem-view` avec la zone et les observations rattachées / à rattacher / dans un autre problème, rattachement rétroactif « Compter » puis « Rattacher » avec confirmation (`problem_admin_attach_panel()`, partagé avec la fenêtre `#attachModal` ouverte après la **création** d'un problème : comptage immédiat sans les archivées, formulaires postés vers la fiche ; conflits par `problem_admin_conflict_list()`), conflits avec un lien vers l'autre problème, observations rattachées avec photo, mode et auteur du rattachement, 20 par page (`opage`), rattachement manuel par token, détachement, cases à cocher et formulaire `#split-form` (`data-bulk` d'`admin.js`) pour **séparer**, cadre `#merge` pour **fusionner**, notes dans la fenêtre `#notesModal` (bouton « Notes » avec leur nombre dans l'encart principal, rouverte après un ajout, une modification ou une suppression par `data-reopen-modal` ; badges « privée » / « dans les rapports » et jalon ; champs communs `problem_note_fields_html()` : interrupteur « Note privée » coché par défaut, jalon (`datalist` d'exemples) et date masqués quand il est coché par `data-hide-when-checked` d'`admin.js` ; bouton crayon = formulaire repliable de la note), cadre `#timeline` : frise chronologique compacte avec les jalons des notes non privées et leur légende, matrice jours × heures, `problem_time_stats()` et `problem_time_charts()` avec les graphiques SVG de `report.php`) ; formulaire sur la page (titre, description, catégories, début, fin, priorité, statut, zone tracée sur une carte Leaflet par `js/problem-map.js` : clic = centre du cercle (marqueur déplaçable) et rayon, ou points du polygone dans le champ caché `problem_polygon` (points déplaçables, insertion par le milieu d'un côté, retrait par clic droit), ou rues (`problem_streets[]`, liste `datalist` des rues des observations publiées, clic sur une observation de la carte = sa rue), recherche Nominatim ; **autres problèmes** (0.0.37) : `data-others` = `problem_admin_map_data()` des problèmes autres que celui modifié (500 au plus), dessinés en gris par `problem-map.js` dans un volet `others` sous la zone tracée (`problemZoneLayer()` et `problemStreets()`, partagées avec l'onglet Carte), titre au survol, les clics passent à la carte, case « Autres problèmes » (`L.control.layers`) ; catégories (aucune cochée : toutes, « Toutes les catégories » dans la liste, la fiche, les rapports et `{{problem_categories}}`, et un problème sans catégorie apparaît avec le filtre de n'importe quelle catégorie) ; après l'enregistrement, la **fiche** du problème est affichée (formulaire posté vers `view=<id>`, « Annuler » y revient ; création : fenêtre `#attachModal` sur la fiche) ; actions de la fiche ramenées à leur cadre : comptage et rattachement rétroactif vers `#attach` (message dans le cadre, `$local_messages['attach']`), rattachement par token, détachement et séparation vers `#observations` (`$local_messages['observations']`, `problem_admin_alerts()`) ; repères `data-points` : observations de la suggestion ou rattachées au problème modifié, en vert celles des rues choisies, infobulle au survol avec la photo (`report_photo_src()`, chargée au premier survol), le token, la date et l'adresse ; ancre `#zone`, lien « Modifier la zone » de la fiche). **Rues surlignées** : `js/street-lines.js` (`window.vigiloStreetLines(map, streets, {bbox, style})`) demande à l'API Overpass, depuis le navigateur, les voies `highway` du même nom (expression insensible à la casse, aux accents et à la ponctuation, sans le numéro) dans la zone des observations (au moins ~1 km), sinon dans la commune de la rue (`area` administrative), et les trace en `L.polyline` (nom en texte) ; réponses gardées dans le `localStorage` (clé `vigilo-overpass:<empreinte de la requête>`, 7 jours, 1 jour si aucune voie, 60 au plus, les plus anciennes retirées ; jamais les échecs) en plus du cache de la page ; utilisé par la carte du formulaire (zone Rues, après la saisie), la fiche, l'onglet Carte (`streets` dans les données) et le détail du rapport (`report.js`) ; sans réponse, rien n'est tracé. | GET `edit=new\|<id>` ; POST `problem_save` + `problem_id` (0 = création), `problem_title`, `problem_description`, `problem_categories[]`, `problem_zone` (`circle`, `polygon`, `streets`), `problem_lat`, `problem_lon`, `problem_radius`, `problem_polygon`, `problem_streets[]`, `problem_start`, `problem_end`, `problem_priority`, `problem_status` ; GET `action=delete&problemid=` (les liens avec les observations sont supprimés, pas les observations) ; POST `problem_broadcast=<id>` (webhooks `problem.broadcast`, statut `waiting` ; refusé sans webhook actif, statut inchangé) ; POST `problem_arbitrate=<problem_id>` + `obs_id` (arbitrage) ; POST `problem_suggest` (calcul des suggestions), POST `problem_suggestion_dismiss=<clé>` ; fiche (`view=<id>`) : POST `problem_count` (aucune modification), POST `problem_attach_retro` (avec `include_archived=1` : observations archivées comprises, sinon exclues ; de même `include_resolved=1` pour les observations résolues, 0.0.37, et `only_city=<id>` pour une seule ville, 0.0.38 ; aussi pour `problem_count`), POST `problem_attach_token` + `obs_token` (observation publiée, même hors des critères ; refusée si elle est dans un autre problème), GET `action=detach&obsid=`, POST `problem_quick` + `problem_status`, `problem_priority`, POST `problem_resolve_observations` (problème résolu : `problem_admin_resolution_plan()` répartit ses observations publiées en sans résolution, résolutions non résolues avec le nombre d'observations hors du problème, déjà résolues ; `problem_admin_resolve_observations()` crée une résolution « Résolue » datée (`addResolution()`, commentaire « Problème résolu : <titre> ») pour les premières et passe les résolutions à 1 avec `updateResolution()` (date fixée si absente ; refus de `updateResolution()` signalés), cache des images vidé, webhooks `resolution.created` / `resolution.status_changed` ; cadre `#resolve` de la fiche, message avec lien après l'enregistrement du formulaire), POST `problem_note_add` + `note_text` (5 000 car.), `note_private`, `note_milestone`, `note_milestone_date` (`problem_note_fields()`), POST `problem_note_edit` + `note_id` + les mêmes champs (visibilité et jalon), POST `problem_note_delete` + `note_id` (note de ce problème), POST `bulk_action=split_new` + `bulk_ids[]` (obs_id) + `split_title` (nouveau problème `problem_copy()`, message avec le lien `edit=<id>#zone`) ou `bulk_action=split_move` + `bulk_ids[]` + `split_target` (autre problème), POST `problem_merge=<id cible>` (traité avant le chargement de la fiche, qui affiche ensuite le problème cible). Supprimer un problème supprime ses notes. | `problem_create`, `problem_edit` (valeurs modifiées : `[avant, après]`), `problem_delete`, `problem_attach_retro` (`archived`, `resolved`, `city`, nombre et tokens rattachés, déjà rattachées, conflits), `problem_attach` (`arbitration` pour un arbitrage), `problem_detach`, `note_add` / `note_edit` / `note_delete` (cible `problem:<id>` ; privée et jalon, texte de la note supprimée), `problem_suggestion_dismiss`, `problem_broadcast` (ancien et nouveau statut, nombre de webhooks, échecs), `problem_split` (cible, nouveau ou non, nombre), `problem_merge` (cible `problem:<id cible>`, problème fusionné, nombre), `problem_resolve_observations` (résolution créée, résolutions modifiées, refus) avec `resolution_create` et `resolution_status` ; à la publication (`observations.php`, API) : `problem_attach_auto`, `problem_attach_ambiguous` |
 | `reports.php` | admin, citystaff | Formulaire du **rapport pour une collectivité** (GET vers `report.php`, nouvel onglet) : titre, période (raccourcis 3 / 12 mois, année en cours / précédente, `admin.js`), villes (un citystaff : les siennes), types d'observation, distance de regroupement, sections à inclure (`sections[]` + `s=1`, « Tout cocher » / « Tout décocher » dans `admin.js` ; celles des problèmes pour les administrateurs), format document ou diaporama. | — (lecture seule) | — |
 | `cities.php` | admin | Liste des villes, fenêtre de création / modification, remplissage depuis Wikidata, import des communes d'un scope (geo.api.gouv.fr). | POST `cities_import` + `import_scope` + `cities_json` (2 000 villes max, valeurs revalidées) ; POST `city_id` (0 = création) + `city_name`, `city_scope`, `city_postcode`, `city_area`, `city_population`, `city_website`, `wikidata_import` ; GET `action=delete&cityid=`. | `city_import`, `city_create`, `city_edit`, `city_delete` |
-| `accounts.php` | admin | Comptes, clé API masquée (`account_mask_key`), fenêtre de création / modification. | POST `role_id` (0 = création) + `role_name` (`guest`, `admin`, `citystaff`, `moderator`), `role_owner`, `role_login` (unique, 60 car.), `role_password` (10 car. min., vide = inchangé) — `role_login`, `role_password` et `password_link_new` ne concernent que les rôles **admin** et **citystaff** (ceux qui se connectent) : ils sont masqués dans le formulaire et ignorés à l'enregistrement pour un **moderator / guest** (clé seule) —, `role_key` (clé fournie par la personne, générée par l'application web : 20 à 64 lettres ou chiffres, unique ; vide = générée à la création, inchangée à la modification), `role_city[]` + `role_city_present` (citystaff, JSON ≤ 255 car.) ; POST `role_id` + `key_regenerate` ; `password_link_new=1` (création ou modification : lien pour choisir le mot de passe, comptes admin / citystaff avec login ; le mot de passe peut rester vide) et POST `role_id` + `password_link` (bouton « Lien » : nouveau lien) : lien affiché une seule fois avec un bouton « Copier » (`data-copy`, `admin.js`) ; GET `action=delete&roleid=` (pas son propre compte) ; GET `ask_pwd_update` (message). On ne peut pas se retirer le rôle admin. | `account_create`, `account_edit`, `account_key_regenerate`, `account_delete`, `account_password_link` (sans le jeton) ; `account_password_set` (par `password.php`) |
+| `accounts.php` | admin | Comptes, clé API (début et fin seulement ; affichée une fois à la création ou à la régénération, `account_key_message`), fin de validité (`role_key_expires`), retrait de la double authentification (POST `totp_reset`), fenêtre de création / modification. | POST `role_id` (0 = création) + `role_name` (`guest`, `admin`, `citystaff`, `moderator`), `role_owner`, `role_login` (unique, 60 car.), `role_password` (10 car. min., vide = inchangé) — `role_login`, `role_password` et `password_link_new` ne concernent que les rôles **admin** et **citystaff** (ceux qui se connectent) : ils sont masqués dans le formulaire et ignorés à l'enregistrement pour un **moderator / guest** (clé seule) —, `role_key` (clé fournie par la personne, générée par l'application web : 20 à 64 lettres ou chiffres, unique ; vide = générée à la création, inchangée à la modification), `role_city[]` + `role_city_present` (citystaff, JSON ≤ 255 car.) ; POST `role_id` + `key_regenerate` ; `password_link_new=1` (création ou modification : lien pour choisir le mot de passe, comptes admin / citystaff avec login ; le mot de passe peut rester vide) et POST `role_id` + `password_link` (bouton « Lien » : nouveau lien) : lien affiché une seule fois avec un bouton « Copier » (`data-copy`, `admin.js`) ; GET `action=delete&roleid=` (pas son propre compte) ; GET `ask_pwd_update` (message). On ne peut pas se retirer le rôle admin. | `account_create`, `account_edit`, `account_key_regenerate`, `account_delete`, `account_password_link` (sans le jeton) ; `account_password_set` (par `password.php`) |
 | `scopes.php` | admin | Une carte par scope (Leaflet : rectangle, centre, zoom, recherche Nominatim), fenêtre de création. Création et suppression désactivées si `SAAS_MODE`. | POST `scope_create` + `scope_name`, `scope_display_name`, `scope_department`, `scope_contact_email` ; POST `scope_id` + colonnes de `$scope_fields` ; GET `action=delete&scopeid=`. Identifiant vérifié par `scope_name_valid()` (seulement s'il change). Site de l'association (`scope_association_url`, type `url`) : vide ou adresse `http(s)://` valide. | `scope_create`, `scope_edit`, `scope_delete` |
 | `categories.php` | admin | Catégories nationales (désactivables) et catégories de l'instance (≥ 1000) ; la fenêtre de création rappelle qu'une catégorie utile à d'autres instances peut être proposée par pull request dans vigilo-conf. Depuis 0.0.43, le défaut de date de fin estimée se règle par un **bouton sur chaque ligne de catégorie active** (fenêtre `#categoryEnddateModal`, `category_enddate_fill()` pour le `data-fill` ; la section dédiée est supprimée) ; les valeurs configurées sont exposées par `get_categories.php` (`catenddatemode`/`catenddatedays`). Depuis 0.0.43, un bouton **« Types d'usager »** sur chaque catégorie **propre à l'instance** (fenêtre `#categoryUsertypesModal`) restreint les types d'usager qui la concernent (table `obs_category_usertypes` ; vide = tous) ; pour les catégories nationales, la restriction vient de `catusertypes` de `categorielist.json`. | GET `action=disable\|enable&catid=` (nationale) ; POST `category_delete` + `cat_id` (instance) et, si elle est utilisée, `obs_action=move` + `target_catid` (catégorie active, observations déplacées) ou `obs_action=delete` (observations supprimées par `deleteObs`, journalisées une à une) ; POST `category_save` + `cat_id` (0 = création), `cat_name`, `cat_name_en`, `cat_color` (`#rrggbb` ou nom CSS), `cat_resolvable`, `cat_active` ; POST `category_enddate_save` + `cat_id`, `enddate_mode` (`none`/`obs`/`pub`), `enddate_days` (0.0.42, défaut de date de fin estimée par catégorie, upsert dans `obs_categories`) ; POST `category_usertypes_save` + `cat_id`, `cat_usertypes[]` (0.0.43, catégorie propre, remplace `obs_category_usertypes`). | `category_disable`, `category_enable`, `category_delete`, `category_create`, `category_edit`, `category_enddate`, `category_usertypes` |
 | `usertypes.php` | admin | Types d'usager (#382). Depuis 0.0.43, la liste est **nationale** (vigilo-conf) : l'instance **active/désactive** un type et ses **sous-types** (toujours au moins un type actif), choisit le type par défaut (« Aucun » possible), et peut **supprimer** les seuls types propres hérités de 0.0.42 (≥ 1000, plus de création ni de renommage). Les sous-types sont affichés sous leur type. | GET `action=disable\|enable&utid=` (type) ; GET `action=disable_sub\|enable_sub&stid=` (sous-type, upsert `obs_usersubtypes`) ; POST `usertype_default_save` + `ut_default` (écrit `vigilo_usertype_default`, 0 = aucun) ; POST `usertype_delete` + `ut_id` (type propre à l'instance uniquement). | `usertype_disable`, `usertype_enable`, `usersubtype_disable`, `usersubtype_enable`, `usertype_delete`, `usertype_default` |
@@ -673,8 +705,10 @@ ressource de CDN n'est chargée. Les appels aux API externes ci-dessus se font d
   `access`) et un fichier `app/admin/inc/<clé>.php` commençant par le contrôle d'accès de 1.3.
 - Droits fins dans la page : tableau `$actions_acl` (`action => array('access' => rôles)`) comme dans
   `observations.php` et `resolutions.php`.
-- Actions de modification : formulaire POST avec `csrf_field()`, ou lien GET avec `action=…` et `csrf_query()`. Un
-  paramètre GET qui modifie la base sans s'appeler `action` doit appeler `csrf_valid()` lui-même.
+- Actions de modification : formulaire POST avec `csrf_field()`, ou lien avec `action=…` et `csrf_query()` (envoyé en
+  POST par `admin.js`). Jamais de modification sur un GET.
+- Script en ligne : `<script nonce="<?= h(csp_nonce()) ?>">` ; pas d'attribut `onclick` / `onsubmit` (refusés par la CSP),
+  utiliser `data-confirm` ou un écouteur.
 - Colonnes SQL issues d'une **liste blanche** (`$editable_fields`, `$scope_fields`, `$settings_fields`…), jamais des
   clés POST ; valeurs échappées ou converties.
 - Toute sortie HTML passe par `h()` ; les messages construits par la page sont des tableaux `array(type, html)` dont le
@@ -706,7 +740,7 @@ colonnes de `obs_roles` et `obs_cities` en `latin1`, tables créées depuis 0.0.
 | `obs_banners` | `banner_id`, `banner_title` (0.0.39 : titre en gras facultatif), `banner_message`, `banner_type` (`info`/`success`/`warning`/`alert`), `banner_display` (`banner`/`modal`/`both`), `banner_scopes` (ids `obs_scopes` séparés par des virgules, `''` = tous), `banner_start`, `banner_end` (timestamps, 0 = sans borne), `banner_enabled`, `banner_persistent` (0.0.39 : 1 = réaffichée à chaque ouverture même fermée), `banner_created` | 0.0.38. Bannières d'annonce (page admin `banner.php`), servies par `get_banner.php`. |
 | `obs_api_stats` | `stat_date` (date), `stat_route` (nom de la route publique), `stat_count` ; clé primaire (`stat_date`, `stat_route`) | 0.0.40. Compteur d'appels à l'API par route et par jour, incrémenté par `common.php` (sauf admin, CLI, images). Affiché par la page admin `visits.php`. |
 | `obs_api_visitors` | `stat_date` (date), `visitor_hash` (empreinte, 32 hex), `visit_count` ; clé primaire (`stat_date`, `visitor_hash`) | 0.0.40. Visiteurs uniques par jour. `visitor_hash` = HMAC du secret de l'instance mêlé à la date et à l'IP du visiteur (l'IP n'est jamais stockée ; non recoupable d'un jour sur l'autre) ; les visiteurs uniques d'un jour = nombre de lignes de ce jour. Rempli par `common.php`, affiché par `visits.php`. |
-| `obs_roles` | `role_id`, `role_key` (clé API, 40 hex), `role_name`, `role_owner` (nom de la personne), `role_login`, `role_password` (bcrypt ou ancien SHA-256), `role_city` (JSON des noms de villes d'un citystaff) | Un compte sans login (clé seule) est possible. |
+| `obs_roles` | `role_id`, `role_key` (empreinte de la clé API, `sha256:…`), `role_key_hint`, `role_key_expires` (0 = sans fin), `role_totp_secret` (vide = pas de double authentification), `role_totp_last`, `role_totp_recovery` (0.0.44), `role_name`, `role_owner` (nom de la personne), `role_login`, `role_password` (bcrypt ou ancien SHA-256), `role_city` (JSON des noms de villes d'un citystaff) | Un compte sans login (clé seule) est possible. |
 | `obs_config` | `config_param` (unique), `config_value` (varchar 255) | Voir 5.3. |
 | `obs_categories` | `cat_id`, `cat_custom` (0 nationale surchargée, 1 propre à l'instance), `cat_disabled`, `cat_name`, `cat_name_en`, `cat_color`, `cat_resolvable`, `cat_enddate_mode` (0.0.42, `none`/`obs`/`pub`), `cat_enddate_days` (0.0.42, délai en jours) | Une ligne n'existe pour une catégorie nationale que si l'admin l'a désactivée / réactivée ou lui a configuré un défaut de date de fin. |
 | `obs_usertypes` | `ut_id`, `ut_custom` (1 propre à l'instance, numéros ≥ 1000), `ut_disabled`, `ut_name`, `ut_name_en`, `ut_order` | 0.0.42, pré-amorcée par `init-0.0.42.sql` (Piéton, Cycliste, PMR, VÉLI). Depuis 0.0.43, la liste de référence est nationale (vigilo-conf `usertypelist.json`) : cette table ne sert plus qu'à porter les **désactivations** par `ut_id` et les types **propres** hérités de 0.0.42 (`ut_custom = 1`). Une ligne `ut_custom = 0` sans type national correspondant (ex. PMR, retiré du national) est ignorée. Toujours au moins un type actif. |
@@ -719,6 +753,7 @@ colonnes de `obs_roles` et `obs_cities` en `latin1`, tables créées depuis 0.0.
 | `obs_webhook_deliveries` | `delivery_webhookid`, `delivery_time`, `delivery_event`, `delivery_token`, `delivery_http_code`, `delivery_error`, `delivery_duration_ms`, `delivery_response` (500 car.) | 500 lignes conservées. |
 | `obs_problems` | `problem_id`, `problem_title`, `problem_description`, `problem_categories` (catids séparés par des virgules ; vide = toutes), `problem_zone` (`circle`, `polygon`, `streets`), `problem_lat` / `problem_lon` (centre ; milieu du rectangle d'un polygone ; 0 pour des rues), `problem_radius` (m), `problem_polygon` (JSON `[[lat, lon], …]`), `problem_streets` (0.0.33, JSON `[{"street", "city"}, …]`, NULL sauf zone de rues), `problem_start`, `problem_end` (NULL : sans fin), `problem_priority` (1 basse à 4 critique), `problem_status` (`open`, `in_progress`, `waiting`, `resolved`, `closed`), `problem_created_time/login`, `problem_updated_time/login` | 0.0.32. Admin seulement, jamais exposé par l'API. Historique dans `obs_audit_log`. |
 | `obs_problem_suggestions_dismissed` | `sd_key` (`<catid>:<obs_id>`), `sd_time`, `sd_login` | 0.0.32. Suggestions de problèmes ignorées. |
+| `obs_resolutions_history` | `history_id`, `history_resolutionid`, `history_status`, `history_time` | 0.0.44. Une ligne par changement d'état d'une résolution (résolutions antérieures : leur état lors de la migration). |
 | `obs_problem_observations` | `po_problemid`, `po_obsid`, `po_mode` (`retro`, `auto`, `manual`), `po_time`, `po_login` | 0.0.32. Clé unique sur `po_obsid` : une observation dans un seul problème (supprimer cette clé pour en permettre plusieurs). |
 | `obs_audit_log` | `audit_time`, `audit_login`, `audit_role`, `audit_ip`, `audit_action`, `audit_target`, `audit_details` | |
 | `obs_login_attempts`, `obs_rate_limit` | tentatives de connexion ; requêtes de l'API par type et IP | Purgées après 24 h. |
@@ -772,6 +807,8 @@ le lien `action=resolve&new_status=` (voir section 10).
 | `vigilo_resolved_hide_days` | `get_issues.php` | oui | `0` |
 | `vigilo_blur_url` | `blur.php` | oui | `''` |
 | `vigilo_ratelimit_create` | `create_issue.php`, `create_resolution.php` | oui | `60` (ligne absente : pas de limite) |
+| `vigilo_ratelimit_photo`, `vigilo_photo_max_megapixels` | `add_image.php` | oui | `0` (pas de limite) |
+| `vigilo_panel_fixed_sizes` | `generate_panel.php` (`panel_fixed_width()`) | oui | `0` (toutes les tailles) |
 | `vigilo_usertype_default` | `create_issue.php` (clients n'envoyant pas `usertypes`) | oui (page Types d'usager) | ligne absente : les observations restent sans type (0.0.42) |
 
 Clés supprimées par `init-0.0.22.sql` : `sgblur_url` (reprise dans `vigilo_blur_url`), `twitter_expiry_time`,
@@ -785,7 +822,7 @@ Clés supprimées par `init-0.0.22.sql` : `sgblur_url` (reprise dans `vigilo_blu
 | `images/resolutions/<R_token>.jpg` | Photo d'une résolution | `add_image.php?type=resolution` |
 | `caches/<token>_p3_<mode>_w<largeur>.jpg` | Rendu public de `generate_panel.php` (`<mode>` = `pixelated` ou `substitute`, `vigilo_shownonapproved`) | `generate_panel.php` |
 | `caches/remote_categories.json`, `caches/remote_citylist.json` | Copies des fichiers de vigilo-conf (ou de `VIGILO_CONF_URL`) | `getCachedRemoteJson()` |
-| `caches/updates/` | `latest-release.json` (1 h), archives téléchargées, `stage-<version>/`, `backup-<version>-<date>/` (code + `database.sql`, 3 conservées) ; `.htaccess` `Require all denied` créé automatiquement | `updater.php` |
+| `caches/updates/` | `latest-release.json` (1 h), archives téléchargées, `stage-<version>/` ; `.htaccess` `Require all denied` créé automatiquement | `updater.php` |
 | `config/config.php` | Connexion à la base | installation |
 | `caches/setup-code.php` (ou `config/setup-code.php`) | Code d'installation de l'assistant, supprimé à la création du premier admin | `vigilo_setup_code_ensure()` (assistant, `vigilo-migrate.php --setup-code`) |
 
@@ -954,8 +991,12 @@ Deux cas, déterminés par `vigilo_runtime()` (`docker` si `VIGILO_RUNTIME=docke
    (`sodium_crypto_sign_verify_detached`).
 4. Extraction dans `caches/updates/stage-<v>` (chemins contenant `..` ou absolus refusés) ; `manifest.json` doit avoir
    la bonne version, `min_php` et `required_extensions` sont contrôlés.
-5. Sauvegarde : copie du code (sans `vigilo_update_preserved()` : `config/config.php`, `images`, `caches`, `maps`,
+5. Sauvegarde dans `vigilo_backups_dir()`, sous `backup-<version>-<date>/` : copie du code (sans `vigilo_update_preserved()` : `config/config.php`, `images`, `caches`, `maps`,
    `install.php`) et dump SQL des tables `obs_*` écrit en PHP (`vigilo_dump_database`, sans `mysqldump`).
+   Le répertoire est `vigilo-backups-<empreinte du chemin de Vigilo>-<128 bits au hasard>` (0700, dump 0600), dans le
+   parent du site web s'il est accessible en écriture (`vigilo_outside_dir()`), sinon dans `caches/updates/` : son nom ne
+   se devine pas même si `.htaccess` est ignoré (nginx). `vigilo_move_old_backups()` y déplace les sauvegardes des
+   versions antérieures à 0.0.44 (accueil de l'admin, page « Mises à jour », mise à jour suivante).
 6. Installation : `vigilo_copy_tree()` (chaque fichier copié sous un nom temporaire puis renommé), `opcache_reset()`,
    `vigilo_migrate($db, $version)`, puis `vigilo_health_check()` (`get_version.php` de l'instance doit répondre la
    nouvelle version ; ignoré si `vigilo_urlbase` est vide).
@@ -1171,6 +1212,7 @@ restrictions du citystaff, accès direct à `inc/*.php`. Chaque page est contrô
 | Job | Contenu |
 |---|---|
 | `lint` | `php -l` de `app/` et `scripts/` sous PHP 7.3, 8.3 et 8.5 (tout message autre que « No syntax errors », dont une dépréciation, fait échouer), puis `tests/problems/unit.php` (zones et formulaire des problèmes). |
+| (fichier `codeql.yml`) | Analyse statique CodeQL du JavaScript, du Python et des workflows (PHP non pris en charge) ; résultats dans l'onglet « Security ». Les actions GitHub sont fixées à un commit, mises à jour proposées chaque semaine par Dependabot (`.github/dependabot.yml`). |
 | `setup` | `tests/setup/run.sh` : assistant d'installation de bout en bout (base vide, PHP 8.5 local). |
 | `version` | La dernière migration n'est pas plus récente que `BACKEND_VERSION` et met bien à jour `vigilo_db_version` à sa version. |
 | `migrations` | Installation depuis une base vide, rejeu, montée depuis 0.0.17 à 0.0.22 (schéma reconstruit avec `mysql`), reprise du réglage SGBlur, montée pas à pas, refus d'une base plus récente (code 2). |
