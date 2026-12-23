@@ -1897,6 +1897,21 @@ class T19EndDate(unittest.TestCase):
         issue = [i for i in call('get_issues.php').json() if i['token'] == 'TOKA0001']
         self.assertTrue(issue and 'end_estimated' in issue[0])
 
+    def test_photo_in_get_issues(self):
+        # a new observation without photo is not listed yet: list it, then send the photo
+        obs = create(categorie='2', time='1700000000').json()
+        sql("UPDATE obs_list SET obs_complete = 1, obs_approved = 1 WHERE obs_token = '%s'" % obs['token'])
+        photo = lambda: call('get_issues.php', {'token': obs['token']}).json()[0]['photo']
+        self.assertEqual(photo(), 0)
+        self.assertEqual(call('get_photo.php', {'token': obs['token']}).status, 404)
+        r = call('add_image.php', {'token': obs['token'], 'secretid': obs['secretid'], 'key': ADMIN}, raw=PHOTO)
+        self.assertEqual(r.status, 200)
+        sql("UPDATE obs_list SET obs_approved = 1 WHERE obs_token = '%s'" % obs['token'])
+        self.assertEqual(photo(), 1)
+        self.assertEqual(call('get_photo.php', {'token': obs['token']}).status, 200)
+        features = call('get_issues.php', {'token': obs['token'], 'format': 'geojson'}).json()['features']
+        self.assertEqual(features[0]['properties']['photo'], 1)
+
 
 class T21KeysAndLimits(unittest.TestCase):
     """API keys (header, hash, expiry, photo pass), wrong tries and optional limits (0.0.44)"""

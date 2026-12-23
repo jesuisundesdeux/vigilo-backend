@@ -527,12 +527,13 @@ Chaque observation reçoit, depuis la 0.0.42 : `usertypes` (tableau d'ids, via u
 `GROUP_CONCAT(ut_id)` sur `obs_observation_usertypes`, aliasée `ut_obs_id` pour éviter l'ambiguïté de `obs_id`) et
 `end_estimated` (entier, `obs_end_estimated`, 0 = aucune). Depuis la 0.0.43, `usersubtypes` (tableau d'ids, même
 mécanique de sous-requête `GROUP_CONCAT(st_id)` sur `obs_observation_usersubtypes`) ; tableau vide pour les
-observations sans sous-type. Ajout seulement : les anciens clients ignorent ces champs.
+observations sans sous-type. Depuis la 0.0.45, `photo` (1 / 0, `hasPhoto()` : `file_exists` sur `images/<token>.jpg`),
+pour que les clients ne demandent pas une photo absente. Ajout seulement : les anciens clients ignorent ces champs.
 
 Sortie (`outputToWebServer()`) : `json` (indenté), `csv` (en-têtes = clés du premier élément, les valeurs tableau
 comme `usertypes` jointes par `|`, virgules des valeurs remplacées par `_`, sauts de ligne par des espaces) ou
 `geojson` (la description contient l'URL de `generate_panel.php` entre `{{ }}`, format attendu par uMap ; `usertypes`
-et `end_estimated` ajoutés aux propriétés).
+`end_estimated` et `photo` ajoutés aux propriétés).
 
 ### 3.5 `approve.php` — modération par l'API
 
