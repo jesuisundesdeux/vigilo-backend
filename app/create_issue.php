@@ -205,8 +205,9 @@ if (!($coordinates_lat >= $result_scope['scope_coordinate_lat_min'] && $coordina
     jsonError($error_prefix, "Coordinates out of range and not located in the scope '$scope'", "COORDINATESNOTALLOWED", 403);
 }
 
-error_log("Comment: " . print_r($comment, TRUE));
-error_log("Explanation: " . print_r($explanation, TRUE));
+// Never the texts written by the users
+error_log("Comment: received");
+error_log("Explanation: received");
 
 # Note that we already escaped the comment and explanation fields.
 # Double escaping is not necessary and will actually introduce extra "\" in the

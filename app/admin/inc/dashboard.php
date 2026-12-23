@@ -91,6 +91,15 @@ $stats[] = array('label' => 'Problèmes', 'value' => $problem_stats['problems'],
                           . ' · ' . $problem_stats['active'] . ' actif(s)');
 
 /* Reverse proxy not declared: the limits per address apply to all the visitors together */
+// Backups made by the updater of a version before 0.0.44: moved outside the web site
+if ($is_admin && glob(dirname(__FILE__) . '/../../' . $config['DATA_PATH'] . 'caches/updates/backup-*', GLOB_ONLYDIR)) {
+    require_once(dirname(__FILE__) . '/../../includes/updater.php');
+    try {
+        vigilo_move_old_backups();
+    } catch (Exception $e) {
+        error_log('[WARNING] UPDATE: ' . $e->getMessage());
+    }
+}
 if ($is_admin && vigilo_proxy_undeclared()) {
 ?>
 <div class="alert alert-warning" role="alert">

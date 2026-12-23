@@ -97,7 +97,15 @@ if ($type == "obs") {
         auth_failed($db, 'bad_secret');
         jsonError($error_prefix, "ResolutionToken : " . $token . " and/or secretid do not exist.", "RESOLTOKENNOTEXIST", 400);
     }
-    
+
+    // Same rule as an observation: once validated, or handled with its photo, the photo seen by
+    // the moderators can not be replaced by the author of the resolution anymore
+    $resolution_query = mysqli_query($db, "SELECT resolution_status, resolution_withphoto FROM obs_resolutions WHERE resolution_token='" . $token . "' LIMIT 1");
+    $resolution_row   = $resolution_query ? mysqli_fetch_assoc($resolution_query) : null;
+    $status           = $resolution_row ? intval($resolution_row['resolution_status']) : 4;
+    if (!$privileged && ($status == 1 || ($status != 4 && $resolution_row['resolution_withphoto'] == 1))) {
+        jsonError($error_prefix, "ResolutionToken : " . $token . " is already handled, its photo can not be replaced.", "ALREADYAPPROVED", 403);
+    }
 } else {
     jsonError($error_prefix, "Missing token and/or secretid parameters.", "MISSINGARGUMENT", 400);
 }

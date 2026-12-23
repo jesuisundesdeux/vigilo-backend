@@ -457,7 +457,8 @@ Le commentaire et l'explication sont aussi écrits dans le journal PHP (`error_l
    (`TOKENNOTEXIST` 400) ; si l'observation est déjà approuvée (`obs_approved = 1`) et que la clé n'est pas
    admin/modérateur, refus `ALREADYAPPROVED` 403 (une photo publiée ne peut plus être remplacée sans modération).
    `type=resolution` : fichier `images/resolutions/<token [A-Za-z0-9_]>.jpg`, répertoire créé si besoin,
-   `RESOLTOKENNOTEXIST` 400.
+   `RESOLTOKENNOTEXIST` 400 ; sans clé admin/modérateur, `ALREADYAPPROVED` 403 si la résolution est validée, ou déjà
+   traitée (état autre que 4) avec une photo.
 4. Le téléversement est écrit dans un **fichier temporaire** `<fichier>.upload-<hex>` : la photo en place n'est
    remplacée que par une image valide.
 5. Contrôles : JPEG (`FILETYPENOTSUPPORTED` 400), `isGoodImage` (`FILECORRUPTED` 500) ; le fichier temporaire est
@@ -555,7 +556,8 @@ retire pas l'observation de ses résolutions** (voir section 10).
 
 Anti-spam identique à la création (type `create_resolution`, exemption pour la seule clé admin). Le `token` posté est
 ignoré (« FIXME : consider updates ») : un token `R_` + 8 hexadécimaux et un `secretid` sont toujours générés.
-`tokenlist` (tokens séparés par des virgules) et `time` obligatoires ; `comment` tronqué à 50 caractères. Les tokens
+`tokenlist` (tokens séparés par des virgules, sans doublon, 50 au plus sans clé admin/modérateur :
+`VIGILO_RESOLUTION_MAX_OBSERVATIONS`, `TOOMANYOBSERVATIONS` 400) et `time` obligatoires ; `comment` tronqué à 50 caractères. Les tokens
 inconnus sont ignorés ; si aucun n'est valide, `FUNCTIONERROR` 500. La résolution est créée avec le **statut 4**
 (« indiquée comme résolue », à valider dans l'admin). Réponse `{"token", "secretid"}`. La photo est envoyée ensuite par
 `add_image.php?type=resolution`.
@@ -563,7 +565,8 @@ inconnus sont ignorés ; si aucun n'est valide, `FUNCTIONERROR` 500. La résolut
 ### 3.8 `get_photo.php` — photo originale
 
 `type=obs` : 404 `TOKENNOTFOUND` si le token n'existe pas ; photo servie si l'observation est approuvée ou si la clé
-est admin/modérateur, ou avec un lien signé valide (`exp`, `sig` : `photo_signed_valid()` de `functions.php`, depuis 0.0.26), sinon `NOTALLOWED` 403. `type=resolution` : toujours considérée comme approuvée. Photo absente :
+est admin/modérateur, ou avec un lien signé valide (`exp`, `sig` : `photo_signed_valid()` de `functions.php`, depuis 0.0.26), sinon `NOTALLOWED` 403. `type=resolution` : publique seulement si la
+résolution est validée (état 1), sinon mêmes règles (depuis 0.0.44). Photo absente :
 `PHOTONOTFOUND` 404 en JSON. L'image est relue et réencodée par GD (`imagejpeg`) mais l'en-tête annonce `image/png`
 (comportement figé par les tests de contrat).
 
@@ -816,7 +819,7 @@ Clés supprimées par `init-0.0.22.sql` : `sgblur_url` (reprise dans `vigilo_blu
 | `images/resolutions/<R_token>.jpg` | Photo d'une résolution | `add_image.php?type=resolution` |
 | `caches/<token>_p3_<mode>_w<largeur>.jpg` | Rendu public de `generate_panel.php` (`<mode>` = `pixelated` ou `substitute`, `vigilo_shownonapproved`) | `generate_panel.php` |
 | `caches/remote_categories.json`, `caches/remote_citylist.json` | Copies des fichiers de vigilo-conf (ou de `VIGILO_CONF_URL`) | `getCachedRemoteJson()` |
-| `caches/updates/` | `latest-release.json` (1 h), archives téléchargées, `stage-<version>/`, `backup-<version>-<date>/` (code + `database.sql`, 3 conservées) ; `.htaccess` `Require all denied` créé automatiquement | `updater.php` |
+| `caches/updates/` | `latest-release.json` (1 h), archives téléchargées, `stage-<version>/` ; `.htaccess` `Require all denied` créé automatiquement | `updater.php` |
 | `config/config.php` | Connexion à la base | installation |
 | `caches/setup-code.php` (ou `config/setup-code.php`) | Code d'installation de l'assistant, supprimé à la création du premier admin | `vigilo_setup_code_ensure()` (assistant, `vigilo-migrate.php --setup-code`) |
 
@@ -985,8 +988,12 @@ Deux cas, déterminés par `vigilo_runtime()` (`docker` si `VIGILO_RUNTIME=docke
    (`sodium_crypto_sign_verify_detached`).
 4. Extraction dans `caches/updates/stage-<v>` (chemins contenant `..` ou absolus refusés) ; `manifest.json` doit avoir
    la bonne version, `min_php` et `required_extensions` sont contrôlés.
-5. Sauvegarde : copie du code (sans `vigilo_update_preserved()` : `config/config.php`, `images`, `caches`, `maps`,
+5. Sauvegarde dans `vigilo_backups_dir()`, sous `backup-<version>-<date>/` : copie du code (sans `vigilo_update_preserved()` : `config/config.php`, `images`, `caches`, `maps`,
    `install.php`) et dump SQL des tables `obs_*` écrit en PHP (`vigilo_dump_database`, sans `mysqldump`).
+   Le répertoire est `vigilo-backups-<empreinte du chemin de Vigilo>-<128 bits au hasard>` (0700, dump 0600), dans le
+   parent du site web s'il est accessible en écriture (`vigilo_outside_dir()`), sinon dans `caches/updates/` : son nom ne
+   se devine pas même si `.htaccess` est ignoré (nginx). `vigilo_move_old_backups()` y déplace les sauvegardes des
+   versions antérieures à 0.0.44 (accueil de l'admin, page « Mises à jour », mise à jour suivante).
 6. Installation : `vigilo_copy_tree()` (chaque fichier copié sous un nom temporaire puis renommé), `opcache_reset()`,
    `vigilo_migrate($db, $version)`, puis `vigilo_health_check()` (`get_version.php` de l'instance doit répondre la
    nouvelle version ; ignoré si `vigilo_urlbase` est vide).

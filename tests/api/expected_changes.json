@@ -1440,5 +1440,18 @@
         }
       ]
     }
+  },
+  "photo_resolution_new": {
+    "why": "Since 0.0.44 the photo of a resolution is public only once a moderator validated the resolution (status 1), like the photo of an observation.",
+    "now": {
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "NOTALLOWED",
+          "message": "Image display is not allowed",
+          "status": 403
+        }
+      }
+    }
   }
 }

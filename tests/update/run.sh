@@ -75,6 +75,19 @@ php "$REPO/scripts/vigilo-migrate.php" --app="$WORK/app" > /dev/null
 mysql --default-character-set=utf8mb4 -h "$MYSQL_HOST" -uroot "$MYSQL_DATABASE" < "$REPO/tests/api/seed.sql"
 mysql -h "$MYSQL_HOST" -uroot "$MYSQL_DATABASE" -e "UPDATE obs_config SET config_value='127.0.0.1:$PORT' WHERE config_param='vigilo_urlbase'"
 
+# Backup made by the updater of a version before 0.0.44
+mkdir -p "$WORK/app/caches/updates/backup-0.0.1-20200101-000000" && echo "-- old" > "$WORK/app/caches/updates/backup-0.0.1-20200101-000000/database.sql"
+
+# Vigilo in a subdirectory of the site, and parent directory not writable
+php -r '
+require $argv[1] . "/includes/updater.php"; $config["DATA_PATH"] = "";
+$ok = function ($c, $m) { echo ($c ? "ok   " : "FAIL ") . $m . "\n"; if (!$c) { exit(1); } };
+$_SERVER["DOCUMENT_ROOT"] = dirname($argv[1]);
+$ok(vigilo_outside_dir() === (is_writable(dirname($argv[1], 2)) ? dirname($argv[1], 2) : null), "subdirectory: parent of the site, not of Vigilo");
+$_SERVER["DOCUMENT_ROOT"] = "/";
+$ok(vigilo_backups_dir(false) === null, "no directory created just by looking");
+' "$WORK/app"
+
 feed "$NEXT"
 (cd "$WORK/app" && VIGILO_RELEASE_API="http://127.0.0.1:$FEED_PORT/latest.json" PHP_CLI_SERVER_WORKERS=4 \
   php -d variables_order=EGPCS -S "127.0.0.1:$PORT" > "$WORK/php.log" 2>&1 &)
@@ -82,7 +95,7 @@ for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$PORT/get_versio
 
 status=0
 python3 - "$PORT" "$CURRENT" "$NEXT" "$AFTER" "$WORK" <<'PY' || status=$?
-import http.cookiejar, json, re, subprocess, sys, urllib.parse, urllib.request
+import http.cookiejar, json, os, re, subprocess, sys, urllib.parse, urllib.request
 port, current, nxt, after, work = sys.argv[1:]
 base = 'http://127.0.0.1:%s/' % port
 jar = http.cookiejar.CookieJar()
@@ -126,10 +139,17 @@ check('Mot de passe incorrect' in page and version() == current, 'update refused
 page = install(nxt)
 check('Vigilo %s est installé' % nxt in page, 'update to %s reported as installed' % nxt)
 check(version() == nxt, 'instance answers %s after the update' % nxt)
+import glob, stat
+backups = glob.glob(work + '/vigilo-backups-*/backup-*')
+check(sorted(os.path.basename(b)[7:12] for b in backups) == ['0.0.1', current[:5]] and not glob.glob(work + '/app/caches/updates/backup-*'),
+      'backups outside the web site, the ones of older versions moved there')
+dumps = glob.glob(work + '/vigilo-backups-*/backup-%s-*/database.sql' % current)
+check(len(dumps) == 1 and stat.S_IMODE(os.stat(dumps[0]).st_mode) == 0o600
+      and stat.S_IMODE(os.stat(os.path.dirname(os.path.dirname(dumps[0]))).st_mode) == 0o700, 'backup only readable by the web server account')
+check(re.match(r'vigilo-backups-[0-9a-f]{8}-[0-9a-f]{32}$', os.path.basename(os.path.dirname(os.path.dirname(dumps[0])))), 'name of the directory can not be guessed')
 page = req('admin/index.php?page=update')
 check('Vigilo est à jour' in page, 'admin says up to date')
 check('// instance specific' in open(work + '/app/config/config.php').read(), 'config.php preserved')
-import os
 check(os.path.exists(work + '/app/images/TOKA0001.jpg'), 'photos preserved')
 check(not os.path.exists(work + '/app/panels'), 'obsolete code (panels) removed')
 page = req('admin/index.php?page=audit')

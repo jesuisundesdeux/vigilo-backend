@@ -483,7 +483,25 @@ class T06Resolutions(unittest.TestCase):
         self.assertRegex(res['token'], r'^R_[0-9A-F]{8}$')
         r = call('add_image.php', {'token': res['token'], 'secretid': res['secretid'], 'type': 'resolution'}, raw=PHOTO)
         self.assertEqual(r.status, 200, r.text)
-        self.assertEqual(call('get_photo.php', {'token': res['token'], 'type': 'resolution'}).status, 200)
+        # The photo is public only once the resolution is validated
+        photo = {'token': res['token'], 'type': 'resolution'}
+        r = call('get_photo.php', photo)
+        self.assertEqual((r.status, r.json()['error']['code']), (403, 'NOTALLOWED'))
+        self.assertEqual(call('get_photo.php', dict(photo, key=MODO)).status, 200)
+        send = lambda **more: call('add_image.php', dict({'token': res['token'], 'secretid': res['secretid'], 'type': 'resolution'}, **more), raw=PHOTO)
+        self.assertEqual(send().status, 200, 'not handled yet: the author can send another photo')
+        for status, public in [(2, 403), (3, 403), (1, 200)]:
+            sql("UPDATE obs_resolutions SET resolution_status = %d WHERE resolution_token = '%s'" % (status, res['token']))
+            self.assertEqual(call('get_photo.php', photo).status, public, status)
+            r = send()
+            self.assertEqual((r.status, r.json()['error']['code']), (403, 'ALREADYAPPROVED'), status)
+        self.assertEqual(send(key=MODO).status, 200)
+        # Handled before the photo was sent: accepted (not public), but not once validated
+        sql("UPDATE obs_resolutions SET resolution_status = 2, resolution_withphoto = 0 WHERE resolution_token = '%s'" % res['token'])
+        self.assertEqual(send().status, 200)
+        sql("UPDATE obs_resolutions SET resolution_status = 1, resolution_withphoto = 0 WHERE resolution_token = '%s'" % res['token'])
+        self.assertEqual(send().status, 403)
+        sql("UPDATE obs_resolutions SET resolution_status = 4, resolution_withphoto = 1 WHERE resolution_token = '%s'" % res['token'])
         statuses = {i['token']: i['status'] for i in call('get_issues.php').json()}
         self.assertEqual(statuses['TOKA0003'], 4, 'linked observation waits for the resolution to be validated')
         linked = sql("SELECT COUNT(*) FROM obs_resolutions_tokens t JOIN obs_resolutions r ON r.resolution_id = t.restok_resolutionid "
@@ -508,6 +526,17 @@ class T06Resolutions(unittest.TestCase):
     def test_resolution_validation(self):
         r = call('create_resolution.php', form={'comment': 'x'})
         self.assertEqual((r.status, r.json()['error']['code']), (400, 'PARAMNOTDEFINED'))
+
+    def test_number_of_observations(self):
+        many = ','.join('NOPE%04d' % i for i in range(51))
+        r = call('create_resolution.php', form={'tokenlist': many, 'time': '1700000000'})
+        self.assertEqual((r.status, r.json()['error']['code']), (400, 'TOOMANYOBSERVATIONS'))
+        r = call('create_resolution.php', {'key': ADMIN}, form={'tokenlist': many + ',TOKA0004', 'time': '1700000000'})
+        self.assertEqual(r.status, 200, 'not limited with a moderator key')
+        r = call('create_resolution.php', form={'tokenlist': ','.join(['TOKA0004'] * 60), 'time': '1700000000'})
+        self.assertEqual(r.status, 200, 'the same observation several times counts once')
+        self.assertEqual(sql("SELECT COUNT(*) FROM obs_resolutions_tokens t JOIN obs_resolutions r ON r.resolution_id = t.restok_resolutionid "
+                             "WHERE r.resolution_token = '%s'" % r.json()['token']), '1')
 
 
 class T07Security(unittest.TestCase):

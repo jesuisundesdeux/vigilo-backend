@@ -275,7 +275,7 @@ Informer un canal ou mettre à jour un ticket quand une résolution est déclar�
 
 Les variables de l'observation (`{{token}}`, `{{address}}`, `{{categorie_code}}`…) sont celles de la première
 observation liée ; `{{resolution_observations}}` donne la liste de toutes. Une résolution déclarée dans l'application
-est envoyée à sa création, avant sa photo (`{{resolution_photo_url}}` vide).
+est envoyée à sa création, avant sa photo (`{{resolution_photo_url}}` vide) ; depuis la 0.0.44, cette variable reste vide tant que la résolution n'est pas validée.
 
 ## Diffusion d'un problème
 
