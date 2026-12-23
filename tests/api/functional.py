@@ -539,6 +539,56 @@ class T06Resolutions(unittest.TestCase):
                              "WHERE r.resolution_token = '%s'" % r.json()['token']), '1')
 
 
+class T06Validation(unittest.TestCase):
+    def refused(self, r, message=None):
+        self.assertEqual((r.status, r.json()['error']['code']), (400, 'PARAMINVALID'), message)
+
+    def stored(self, r, field):
+        self.assertEqual(r.status, 200, r.text)
+        return sql("SELECT %s FROM obs_list WHERE obs_token = '%s'" % (field, r.json()['token']))
+
+    def test_coordinates(self):
+        for value in ['43.6abc', 'abc', '43,6']:
+            self.refused(create(coordinates_lat=value), value)
+        self.refused(create(coordinates_lon='3.9 OR 1'))
+        self.assertEqual(create(coordinates_lat='10').status, 403, 'a number out of the scope: same answer as before')
+
+    def test_time(self):
+        now = int(time.time())
+        for value in ['abc', '1700000000abc', '-1', '1', '900000000', str(now + 3 * 86400), str((now + 3 * 86400) * 1000), '9' * 30]:
+            self.refused(create(time=value), value)
+            self.refused(call('create_resolution.php', form={'tokenlist': 'TOKA0004', 'time': value}), value)
+        for value, expected in [(str(now), now), (str(now * 1000 + 999), now), (str(now + 3600), now + 3600),
+                                ('946684800', 946684800), ('946684800000', 946684800)]:
+            self.assertEqual(self.stored(create(time=value), 'obs_time'), str(expected), value)
+
+    def test_category(self):
+        for value in ['999', '-2', '2abc', '70000']:
+            self.refused(create(categorie=value), value)
+        had = sql("SELECT COUNT(*) FROM obs_categories WHERE cat_id = 3")
+        self.assertEqual(had, '0')
+        sql("INSERT INTO obs_categories (cat_id, cat_name, cat_custom, cat_disabled) VALUES (3, '', 0, 1), (1999, 'Test', 1, 0)")
+        try:
+            self.assertEqual(self.stored(create(categorie='3'), 'obs_categorie'), '3', 'disabled: accepted')
+            self.assertEqual(self.stored(create(categorie='1999'), 'obs_categorie'), '1999', 'category of the instance')
+        finally:
+            sql("DELETE FROM obs_categories WHERE cat_id IN (3, 1999)")
+
+    def test_explanation_length(self):
+        text = "l'été " * 300
+        self.assertEqual(self.stored(create(explanation=text), 'CHAR_LENGTH(obs_explanation)'), '1000')
+        self.assertEqual(self.stored(create(explanation="l'été"), 'obs_explanation'), "l'été")
+
+    def test_edit_of_an_old_observation(self):
+        token = create().json()['token']
+        sql("UPDATE obs_list SET obs_time = 1000, obs_categorie = 999, obs_explanation = REPEAT('a', 1500) WHERE obs_token = '%s'" % token)
+        edit = dict(token=token, key=MODO, explanation='a' * 1500)
+        r = create(time='1000', categorie='999', **edit)
+        self.assertEqual(self.stored(r, "CONCAT(obs_time, ':', obs_categorie, ':', LENGTH(obs_explanation))"), '1000:999:1500')
+        self.refused(create(time='1001', categorie='999', **edit))
+        self.refused(create(time='1000', categorie='998', **edit))
+
+
 class T07Security(unittest.TestCase):
     def test_issues_sql_injection(self):
         start = time.time()

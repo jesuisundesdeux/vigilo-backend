@@ -28,6 +28,39 @@ function vigilo_truncate($text, $length)
     return preg_match('/^.{0,' . intval($length) . '}/us', $text, $m) ? $m[0] : substr($text, 0, $length);
 }
 
+/*
+ * Date sent by an application (Unix timestamp, in seconds or in ms) in seconds; null when it is
+ * not a number, before 2000 or more than one day ahead (time zones, clock of the phone).
+ */
+function vigilo_posted_time($value)
+{
+    if (!is_scalar($value) || !is_numeric($value)) {
+        return null;
+    }
+    $time = floatval($value);
+    if ($time >= 100000000000) { // ms
+        $time = $time / 1000;
+    }
+    return ($time >= 946684800 && $time <= time() + 86400) ? (int) floor($time) : null;
+}
+
+/*
+ * Does this category exist, disabled ones included (applications not up to date)? True as well
+ * when the national list can not be read: an observation is not lost for that.
+ */
+function category_exists($id)
+{
+    if (!is_scalar($id) || !preg_match('/^\d{1,5}$/', trim((string) $id))) {
+        return false;
+    }
+    foreach (getCategoriesList() as $category) {
+        if (intval($category['catid']) === intval($id)) {
+            return true;
+        }
+    }
+    return !getNationalCategoriesList();
+}
+
 function tokenGenerator($length)
 {
     $bytes = random_bytes($length);

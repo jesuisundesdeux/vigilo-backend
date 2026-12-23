@@ -30,6 +30,9 @@ header('Access-Control-Allow-Origin: *');
 
 $error_prefix = 'CREATE_ISSUE';
 
+// Longest explanation kept, in characters
+define('VIGILO_EXPLANATION_MAX_LENGTH', 1000);
+
 $key = vigilo_request_key();
 
 # First we need to know if it's an new issue or an update from an admin
@@ -97,11 +100,19 @@ if (empty($coordinates_lat) or empty($coordinates_lon) or empty($categorie) or e
     jsonError($error_prefix, "Empty field not supported", "PARAMEMPTY", 400);
 }
 
-# TODO : test time if value is too high or too low
+if (!is_numeric($coordinates_lat) || !is_numeric($coordinates_lon)) {
+    jsonError($error_prefix, "Invalid coordinates", "PARAMINVALID", 400);
+}
 
-/* If time is sent in ms */
-if (strlen($time) == 13) {
-    $time = floor($time / 1000);
+# A moderator can still edit an older observation whose date or category would be refused today
+$posted_time = vigilo_posted_time($_POST['time']);
+if ($posted_time !== null) {
+    $time = $posted_time;
+} elseif (!$update || (string) $_POST['time'] !== (string) $result_token['obs_time']) {
+    jsonError($error_prefix, "Invalid date", "PARAMINVALID", 400);
+}
+if (!category_exists($_POST['categorie']) && !($update && (string) $_POST['categorie'] === (string) $result_token['obs_categorie'])) {
+    jsonError($error_prefix, "Unknown category", "PARAMINVALID", 400);
 }
 
 # Handle optional fields
@@ -114,7 +125,11 @@ if (isset($_POST['comment'])) {
 }
 
 if (isset($_POST['explanation'])) {
-    $explanation = (isset($_POST['explanation']) ? removeEmoji(mysqli_real_escape_string($db, $_POST['explanation'])) : '');
+    $explanation = removeEmoji($_POST['explanation']);
+    if (!$update) { # A moderator does not cut an older, longer text by editing the observation
+        $explanation = vigilo_truncate($explanation, VIGILO_EXPLANATION_MAX_LENGTH);
+    }
+    $explanation = mysqli_real_escape_string($db, $explanation);
 } else {
     $explanation = Null;
 }
