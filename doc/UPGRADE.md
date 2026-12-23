@@ -116,6 +116,9 @@ Une mise à jour qui saute plusieurs versions cumule leurs actions.
 
 #### Vers 0.0.44 et suivantes
 
+- **Installation classique** : ouvrez une fois l'accueil de l'admin après la mise à jour. Les sauvegardes faites par les
+  versions précédentes sont alors déplacées hors du site web quand c'est possible (emplacement indiqué dans la page
+  « Mises à jour » quand une nouvelle version est proposée).
 - **Clés API** : elles continuent de fonctionner, mais ne peuvent plus être affichées après la mise à jour (seule une
   empreinte est enregistrée). Si vous devez en retransmettre une, copiez-la avant, dans la page « Comptes » ; sinon,
   une clé perdue se remplace avec « Générer une nouvelle clé ».

@@ -61,12 +61,89 @@ function vigilo_updates_dir()
     if (!file_exists($dir)) {
         @mkdir($dir, 0775, true);
     }
-    // Backups hold the whole database: never served by the web server
+    // Never served by the web server
     if (!file_exists($dir . '/.htaccess')) {
         @file_put_contents($dir . '/.htaccess', "Require all denied\n");
         @file_put_contents($dir . '/index.html', '');
     }
     return $dir;
+}
+
+/*
+ * Directory of the backups made before an update. They hold the whole database: outside the web
+ * site when the hosting allows it, else in caches/updates/. In both cases the name can not be
+ * guessed: nginx ignores the .htaccess, and the parent directory may be served by another site.
+ * $create false: null when there is no backup yet.
+ */
+function vigilo_backups_dir($create = true)
+{
+    $updates = vigilo_updates_dir();
+    // Several instances may share the parent directory
+    $prefix  = 'vigilo-backups-' . substr(hash('sha256', vigilo_app_root()), 0, 8) . '-';
+    $dir     = null;
+    foreach (array(vigilo_outside_dir(), $updates) as $parent) {
+        if ($parent === null) {
+            continue;
+        }
+        $found = @glob($parent . '/' . $prefix . '*', GLOB_ONLYDIR);
+        if (!$found && !$create) {
+            continue;
+        }
+        $path  = $found ? $found[0] : $parent . '/' . $prefix . bin2hex(random_bytes(16));
+        if (is_dir($path) ? is_writable($path) : @mkdir($path, 0700)) {
+            $dir = $path;
+            break;
+        }
+    }
+    if ($dir === null && !$create) {
+        return null;
+    }
+    if ($dir === null) {
+        throw new Exception("Impossible de créer le répertoire des sauvegardes.");
+    }
+    if (!file_exists($dir . '/.htaccess')) {
+        @file_put_contents($dir . '/.htaccess', "Require all denied\n");
+        @file_put_contents($dir . '/index.html', '');
+    }
+    return $dir;
+}
+
+/* Parent of the web site, null if it can not be written (or can not be told) */
+function vigilo_outside_dir()
+{
+    $root    = vigilo_app_root();
+    $docroot = !empty($_SERVER['DOCUMENT_ROOT']) ? realpath($_SERVER['DOCUMENT_ROOT']) : false;
+    // Vigilo in a subdirectory of the web site: the parent of Vigilo is served too
+    if ($docroot !== false && $docroot !== '/' && strpos($root . '/', $docroot . '/') === 0) {
+        $root = $docroot;
+    }
+    $parent = dirname($root);
+    return ($parent !== '/' && $parent !== '.' && @is_writable($parent)) ? $parent : null;
+}
+
+/* Backups of the versions before 0.0.44 (caches/updates/backup-*): moved to vigilo_backups_dir() */
+function vigilo_move_old_backups()
+{
+    $updates = vigilo_updates_dir();
+    $old     = glob($updates . '/backup-*', GLOB_ONLYDIR);
+    if (!$old) {
+        return;
+    }
+    $dir = vigilo_backups_dir();
+    foreach ($old as $backup) {
+        $target = $dir . '/' . basename($backup);
+        if (file_exists($target) || @rename($backup, $target)) {
+            continue;
+        }
+        // Another file system: copied, and removed only once the copy is complete
+        try {
+            vigilo_copy_tree($backup, $target);
+            vigilo_remove_tree($backup);
+        } catch (Exception $e) {
+            vigilo_remove_tree($target);
+            error_log('[WARNING] UPDATE: backup not moved - ' . $e->getMessage());
+        }
+    }
 }
 
 /* Latest release published on GitHub (cached 1 hour) */
@@ -230,6 +307,7 @@ function vigilo_dump_database($db, $path)
     if (!$fp) {
         throw new Exception("Impossible d'écrire la sauvegarde $path");
     }
+    @chmod($path, 0600);
     fwrite($fp, "-- Vigilo " . BACKEND_VERSION . " backup " . date('c') . "\nSET FOREIGN_KEY_CHECKS=0;\nSET SESSION sql_mode='';\n");
     $tables = mysqli_query($db, "SHOW TABLES LIKE 'obs\\_%'");
     while ($tables && $table = mysqli_fetch_array($tables)) {
@@ -371,10 +449,12 @@ function vigilo_install_release($db, $release, $log)
     $log("Archive extraite, prérequis vérifiés (PHP " . PHP_VERSION . ")");
 
     // 3. Backups
-    $backup = $dir . '/backup-' . BACKEND_VERSION . '-' . date('Ymd-His');
+    vigilo_move_old_backups();
+    $backups_dir = vigilo_backups_dir();
+    $backup      = $backups_dir . '/backup-' . BACKEND_VERSION . '-' . date('Ymd-His');
     vigilo_copy_tree($root, $backup . '/app', array_merge(vigilo_update_preserved(), array('admin/assets/vendor/.keep')));
     vigilo_dump_database($db, $backup . '/database.sql');
-    $log("Sauvegarde du code et de la base : " . basename($backup));
+    $log("Sauvegarde du code et de la base : " . $backup);
 
     // 4. Install
     $db_before = vigilo_db_version($db);
@@ -427,7 +507,7 @@ function vigilo_install_release($db, $release, $log)
     vigilo_remove_tree($stage);
     @unlink($archive);
     // Keep the 3 most recent backups
-    $backups = glob($dir . '/backup-*', GLOB_ONLYDIR);
+    $backups = glob($backups_dir . '/backup-*', GLOB_ONLYDIR);
     sort($backups);
     while (count($backups) > 3) {
         vigilo_remove_tree(array_shift($backups));

@@ -58,8 +58,13 @@ if ($type == "obs") {
         jsonError($error_prefix, "Token : " . $token . " not found", "TOKENNOTFOUND", 404);
     }
     
-    $filepath = $config['DATA_PATH'] . 'images/resolutions/';
-    $approved = 1;
+    // Public once a moderator validated the resolution (status 1)
+    $filepath         = $config['DATA_PATH'] . 'images/resolutions/';
+    $resolution_query = mysqli_query($db, "SELECT resolution_status FROM obs_resolutions WHERE resolution_token='" . $token . "' LIMIT 1");
+    $resolution_row   = $resolution_query ? mysqli_fetch_assoc($resolution_query) : null;
+    if ($resolution_row && intval($resolution_row['resolution_status']) == 1) {
+        $approved = 1;
+    }
 }
 
 $key = vigilo_request_key();

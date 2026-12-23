@@ -26,7 +26,7 @@ Authentification :
 | `GET get_banner.php` | Bannière (annonce) à afficher, ou `null` (depuis 0.0.38, voir [Bannière](#bannière-depuis-0038)) | — |
 | `GET get_issues.php` | Liste des observations (sans les archivées, sauf `archived=1`) ; filtres `scope`, `c` (catégories), `ut` (types d'usager), `status`, `approved`, `token`, `tokenfilters`/`fdistance`, `lat`/`lon`/`radius`, `cityid`, `since`/`since_unit`, `count`, `t` ; formats `json`, `csv`, `geojson` | `key` admin/modérateur pour les non approuvées et les résolues masquées |
 | `GET get_resolutions.php?token=` | Suivi des résolutions d'une observation publiée (depuis 0.0.44, voir [Suivi des résolutions](#suivi-des-résolutions)) | — |
-| `GET get_photo.php?token=` | Photo d'une observation (`type=resolution` pour une résolution) | approuvée, ou `key` admin/modérateur, ou lien signé `exp` + `sig` (0.0.26), ou `pkey` (0.0.44) |
+| `GET get_photo.php?token=` | Photo d'une observation (`type=resolution` pour une résolution) | approuvée (résolution : validée, depuis 0.0.44), ou `key` admin/modérateur, ou lien signé `exp` + `sig` (0.0.26), ou `pkey` (0.0.44) |
 | `GET generate_panel.php?token=` | Ancien « panneau » : la photo, pixelisée tant qu'elle n'est pas approuvée ; largeur `s` (1024 max.) | `secretid` de l'auteur, `key` admin/modérateur ou `pkey` (0.0.44) pour la version nette |
 | ~~`GET mosaic.php`~~ | Supprimée en 0.0.26 (404) : l'application web affiche elle-même les observations similaires | — |
 | `GET acl.php?key=` | Rôle associé à une clé | `key` |
@@ -619,7 +619,9 @@ Version backend >= 0.0.14
 | POST | str | version | | Version du client | >= 0.0.14 |
 
 La résolution est créée avec le statut 4 (« indiquée comme résolue »), à valider dans l'admin. Sa photo s'envoie
-ensuite avec `add_image.php?type=resolution` et le `token` / `secretid` de la résolution.
+ensuite avec `add_image.php?type=resolution` et le `token` / `secretid` de la résolution ; depuis la 0.0.44, elle n'est
+publique qu'une fois la résolution validée, et ne peut plus être remplacée par son auteur une fois la résolution traitée
+(403 `ALREADYAPPROVED`).
 
 ###### Retour
 
@@ -631,6 +633,7 @@ JSON : Retourne les informations d'identification de la résolution
 | str | secretid | Retourne la clé secrete de la résolution | >= 0.0.14 |
 
 Erreurs : `PARAMNOTDEFINED` (400) si `tokenlist` ou `time` manque, `RATELIMITED` (429, >= 0.0.22),
+`TOOMANYOBSERVATIONS` (400, >= 0.0.44) au-delà de 50 observations sans clé admin/modérateur,
 `FUNCTIONERROR` (500) si aucun token de `tokenlist` n'existe, `MYSQLERROR` (500).
 
 ___

@@ -9,6 +9,13 @@
   l'association ou la collectivité. L'application web l'affiche dans l'onglet « Suivi » d'une observation.
 - L'historique est enregistré à partir de cette version ; pour les résolutions existantes, il commence à leur état actuel.
 
+### Résolutions déclarées dans l'application
+- **La photo d'une résolution n'est publique qu'une fois la résolution validée** (état 1), comme celle d'une
+  observation : `get_photo.php` répond sinon 403 `NOTALLOWED`, sauf avec une clé modérateur. La variable
+  `{{resolution_photo_url}}` des webhooks est vide jusque-là.
+- Une fois la résolution traitée, son auteur ne peut plus en remplacer la photo (403 `ALREADYAPPROVED`).
+- 50 observations au plus par résolution sans clé modérateur (400 `TOOMANYOBSERVATIONS`).
+
 ### Clés API
 - **Seule une empreinte des clés est enregistrée** : une clé n'est affichée qu'une fois, à sa création ou à sa
   régénération (page « Comptes »). Les clés existantes continuent de fonctionner sans rien changer.
@@ -35,6 +42,13 @@
 - Nombre maximal de photos envoyées par adresse IP (`vigilo_ratelimit_photo`), dimensions maximales d'une photo
   (`vigilo_photo_max_megapixels`) et tailles d'image servies limitées à 150, 400, 800 et 1 024 pixels
   (`vigilo_panel_fixed_sizes`).
+
+### Sauvegardes et journaux
+- Les sauvegardes faites avant une mise à jour (hébergement classique) sont rangées **hors du site web** quand
+  l'hébergement le permet, sinon dans `caches/updates/` ; dans les deux cas, dans un dossier au nom impossible à deviner et
+  réservé au compte du serveur web. Celles qui existent y sont déplacées à l'ouverture de l'accueil ou de la page
+  « Mises à jour », qui indique leur emplacement.
+- Les commentaires et explications des observations ne sont plus écrits dans le journal PHP.
 
 ### Divers
 - Les téléchargements en https ne suivent plus de redirection vers http.

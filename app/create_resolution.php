@@ -31,6 +31,9 @@ header('Access-Control-Allow-Origin: *');
 
 $error_prefix = 'CREATE_RESOLUTION';
 
+// Observations resolved at once without a moderator key
+define('VIGILO_RESOLUTION_MAX_OBSERVATIONS', 50);
+
 $key = vigilo_request_key();
 
 $update = 0;
@@ -72,7 +75,10 @@ if (!isset($_POST['tokenlist']) || !isset($_POST['time'])) {
 }
 
 $tokenlist = mysqli_real_escape_string($db, $_POST['tokenlist']);
-$tokenlist = explode(',', $tokenlist);
+$tokenlist = array_values(array_unique(array_filter(array_map('trim', explode(',', $tokenlist)), 'strlen')));
+if (count($tokenlist) > VIGILO_RESOLUTION_MAX_OBSERVATIONS && !in_array(getrole($key, $acls), array('admin', 'moderator'), true)) {
+    jsonError($error_prefix, "Too many observations (" . VIGILO_RESOLUTION_MAX_OBSERVATIONS . " at most)", "TOOMANYOBSERVATIONS", 400);
+}
 
 $time      = mysqli_real_escape_string($db, $_POST['time']);
 
