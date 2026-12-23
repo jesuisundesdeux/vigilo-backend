@@ -10,7 +10,9 @@ Plus ancienne version de backend prise en charge : 0.0.17 ; les mentions de vers
 « Compatibilité » sont historiques.
 
 Authentification :
-- `key` : clé privée d'un compte (`admin`, `moderator` ou `citystaff`, voir [acl.php](#vérification-acl)). Les droits
+- `key` : clé privée d'un compte (`admin`, `moderator` ou `citystaff`, voir [acl.php](#vérification-acl)). Depuis la
+  0.0.44, elle s'envoie de préférence dans l'en-tête **`X-Vigilo-Key`** (prioritaire), qui n'apparaît pas dans les
+  journaux des serveurs ; le paramètre d'URL `key` reste accepté par toutes les routes. Les droits
   supplémentaires de l'API publique sont réservés aux clés admin et modérateur ; une clé citystaff n'en donne aucun
   (les comptes citystaff travaillent dans l'admin, limités aux observations de leurs villes depuis 0.0.22).
 - `secretid` : clé secrète d'une observation (ou d'une résolution), retournée à sa création ; elle identifie son auteur.
@@ -23,8 +25,9 @@ Authentification :
 | `GET get_usertypes.php` | Types d'usager de l'instance (depuis 0.0.42, voir [Types d'usager](#types-dusager)) | — |
 | `GET get_banner.php` | Bannière (annonce) à afficher, ou `null` (depuis 0.0.38, voir [Bannière](#bannière-depuis-0038)) | — |
 | `GET get_issues.php` | Liste des observations (sans les archivées, sauf `archived=1`) ; filtres `scope`, `c` (catégories), `ut` (types d'usager), `status`, `approved`, `token`, `tokenfilters`/`fdistance`, `lat`/`lon`/`radius`, `cityid`, `since`/`since_unit`, `count`, `t` ; formats `json`, `csv`, `geojson` | `key` admin/modérateur pour les non approuvées et les résolues masquées |
-| `GET get_photo.php?token=` | Photo d'une observation (`type=resolution` pour une résolution) | approuvée, ou `key` admin/modérateur, ou lien signé `exp` + `sig` (0.0.26) |
-| `GET generate_panel.php?token=` | Ancien « panneau » : la photo, pixelisée tant qu'elle n'est pas approuvée ; largeur `s` (1024 max.) | `secretid` de l'auteur ou `key` admin/modérateur pour la version nette |
+| `GET get_resolutions.php?token=` | Suivi des résolutions d'une observation publiée (depuis 0.0.44, voir [Suivi des résolutions](#suivi-des-résolutions)) | — |
+| `GET get_photo.php?token=` | Photo d'une observation (`type=resolution` pour une résolution) | approuvée (résolution : validée, depuis 0.0.44), ou `key` admin/modérateur, ou lien signé `exp` + `sig` (0.0.26), ou `pkey` (0.0.44) |
+| `GET generate_panel.php?token=` | Ancien « panneau » : la photo, pixelisée tant qu'elle n'est pas approuvée ; largeur `s` (1024 max.) | `secretid` de l'auteur, `key` admin/modérateur ou `pkey` (0.0.44) pour la version nette |
 | ~~`GET mosaic.php`~~ | Supprimée en 0.0.26 (404) : l'application web affiche elle-même les observations similaires | — |
 | `GET acl.php?key=` | Rôle associé à une clé | `key` |
 | `POST create_issue.php` | Crée une observation (ou la modifie avec `token` + `key`) | anti-spam par IP, sauf `key` admin/modérateur |
@@ -52,6 +55,7 @@ et `get_photo.php`. La compatibilité de ces réponses avec les applications exi
        - [Récupération image de l'observation (ex-panel)](#récupération-panel)
        - [Récupération liste observations](#récupération-liste-observations)
        - [Récupération photo originale](#récupération-photo-originale)
+       - [Suivi des résolutions](#suivi-des-résolutions)
        - [Mosaïque](#mosaïque)
    - Ajout/modifications informations
      - Observations
@@ -67,6 +71,7 @@ et `get_photo.php`. La compatibilité de ces réponses avec les applications exi
    - [Scope](#scope)
    - [Status des observations](#status-des-observations)
  - [Limitation des créations](#limitation-des-créations-depuis-0022)
+ - [Limitation des essais et des photos](#limitation-des-essais-et-des-photos-depuis-0044)
  - [Observations résolues anciennes](#observations-résolues-anciennes-depuis-0022)
 
 ___
@@ -99,7 +104,7 @@ Version backend >= 0.0.1
 
 | Localisation | Type | Nom | Obligatoire ? | Description | Compatibilité |
 | ------------ | ---- | ----|------------ | ------------- | --------------|
-| URL | str | key | X |  Clé privé de l'utilisateur | >= 0.0.1 |
+| URL ou en-tête `X-Vigilo-Key` | str | key | X |  Clé privé de l'utilisateur (en-tête : >= 0.0.44) | >= 0.0.1 |
 
 ###### Retour
 
@@ -107,9 +112,12 @@ JSON : Retourne les informations suivantes :
 
 | Type | Nom | Description | Compatibilité |
 | ---- | ----|------------ | ------------- | 
-| str / bool | role | Rôle correspondant à la clé (`admin`, `moderator`, `citystaff`), `false` si la clé est inconnue | >= 0.0.1 |
+| str / bool | role | Rôle correspondant à la clé (`admin`, `moderator`, `citystaff`), `false` si la clé est inconnue ou expirée | >= 0.0.1 |
+| str | photo_pass | Laissez-passer pour les photos (paramètre `pkey` de `get_photo.php` et `generate_panel.php`). Seulement pour une clé admin ou modérateur envoyée **dans l'en-tête** | >= 0.0.44 |
+| int | photo_pass_expires | Fin de validité du laissez-passer (timestamp Unix, 24 heures) ; il s'arrête aussi quand la clé ou le rôle change | >= 0.0.44 |
 
-Erreur : `KEYNOTPROVIDED` (400) sans `key`.
+Erreurs : `KEYNOTPROVIDED` (400) sans `key`, `RATELIMITED` (429, voir
+[Limitation des essais](#limitation-des-essais-et-des-photos-depuis-0044)).
 
 ___
 
@@ -239,11 +247,15 @@ Version backend >= 0.0.1
 | URL | int | s | | Largeur maximale de l'image (1 à 1024, 1024 par défaut ou si la valeur est invalide) | >= 0.0.1 |
 | URL | str | key | | Clé admin/modérateur pour visualisation non pixelisée | >= 0.0.1 |
 | URL | str | secretid | | Clé secrète de l'observation pour visualisation non pixelisée | >= 0.0.1 |
+| URL | str | pkey | | Laissez-passer donné par [acl.php](#vérification-acl), même effet qu'une clé admin/modérateur | >= 0.0.44 |
 
 Depuis la 0.0.22, le « panel » (photo, carte, textes) n'est plus généré : la route renvoie la **photo de
 l'observation**, pixelisée tant qu'elle n'est pas approuvée (sauf avec le bon `secretid` ou une clé admin/modérateur),
 réduite pour tenir dans `s` × 1024 pixels. Mêmes paramètres, toujours en `image/jpeg`. Le rendu public est mis en
 cache ; le rendu net (auteur, modérateur) ne l'est jamais.
+
+Depuis la 0.0.44, une instance peut limiter les tailles servies (réglage `vigilo_panel_fixed_sizes`, désactivé par
+défaut) : `s` est alors arrondi au-dessus, à 150, 400, 800 ou 1024.
 
 Depuis la 0.0.38, le rendu public d'une observation non approuvée suit le réglage `vigilo_shownonapproved` de
 l'instance : `pixelated` (défaut, photo pixelisée) ou `substitute` (image de substitution générique à la place de la
@@ -349,6 +361,7 @@ Version backend >= 0.0.1
 | ------------ | ---- | ----|------------ | ------------- | --------------|
 | URL | str | token | X | Token de l'observation (ou de la résolution avec `type=resolution`) | >= 0.0.1 |
 | URL | str | key |  | Clé admin/modérateur, nécessaire si l'observation n'est pas approuvée | >= 0.0.1 |
+| URL | str | pkey |  | Laissez-passer donné par [acl.php](#vérification-acl), même effet que `key` | >= 0.0.44 |
 | URL | str | type |  | Type d'image (`obs` par défaut, `resolution`) | >= 0.0.14 |
 | URL | int | exp |  | Lien signé (variable `{{photo_full_url}}` des webhooks) : date d'expiration (timestamp Unix) | >= 0.0.26 |
 | URL | str | sig |  | Lien signé : signature HMAC-SHA256 de `token\|exp` par un secret de l'instance ; photo d'origine servie même non approuvée tant que le lien n'a pas expiré | >= 0.0.26 |
@@ -372,6 +385,40 @@ Erreurs (JSON) :
 | 404 | TOKENNOTFOUND | Observation ou résolution inconnue |
 | 404 | PHOTONOTFOUND | Pas de photo (>= 0.0.23, comme `generate_panel.php`), ou `type` inconnu : les applications affichent une image par défaut |
 | 403 | NOTALLOWED | Observation non approuvée, sans clé admin/modérateur |
+
+___
+
+##### Suivi des résolutions
+
+###### Compatibilité
+
+Version backend >= 0.0.44 (404 du serveur web avant)
+
+######  Requête
+
+    GET /get_resolutions.php?
+
+###### Arguments
+
+| Localisation | Type | Nom | Obligatoire ? | Description | Compatibilité |
+| ------------ | ---- | ----|------------ | ------------- | --------------|
+| URL | str | token | X | Token d'une observation **approuvée** | >= 0.0.44 |
+
+###### Retour
+
+JSON : `{"token", "resolutions": […]}`, la résolution la plus avancée en premier. Champs d'une résolution :
+
+| Type | Nom | Description | Compatibilité |
+| ---- | ----|------------ | ------------- |
+| int | status | État (voir [Status des observations](#status-des-observations)) | >= 0.0.44 |
+| int | time | Date de la résolution (timestamp Unix) | >= 0.0.44 |
+| str | comment | Commentaire ; vide tant que la résolution est seulement « indiquée comme résolue » (état 4) | >= 0.0.44 |
+| str / null | photo | Token de la photo pour `get_photo.php?type=resolution&token=` ; `null` s'il n'y en a pas ou si la résolution n'est pas validée (état 1) | >= 0.0.44 |
+| array | history | Changements d'état dans l'ordre : `{"status", "time"}` | >= 0.0.44 |
+| array | observations | Tokens des observations approuvées de la résolution (celle demandée comprise) | >= 0.0.44 |
+
+Erreurs : `MISSINGARGUMENT` (400) sans `token`, `TOKENNOTFOUND` (404) si l'observation est inconnue ou n'est pas
+approuvée.
 
 ___
 
@@ -445,6 +492,8 @@ Erreurs :
 | HTTP | Code | Cas |
 | ---- | ---- | --- |
 | 400 | MISSINGARGUMENT | `token` ou `secretid` absent, ou `type` inconnu |
+| 400 | PHOTOTOOLARGE | Dimensions de la photo au-dessus de la limite de l'instance (>= 0.0.44) |
+| 429 | RATELIMITED | Trop d'essais avec un mauvais `secretid`, ou trop de photos envoyées (>= 0.0.44, voir [Limitation des essais et des photos](#limitation-des-essais-et-des-photos-depuis-0044)) |
 | 400 | TOKENNOTEXIST | `token` / `secretid` d'observation incorrects |
 | 400 | RESOLTOKENNOTEXIST | `token` / `secretid` de résolution incorrects |
 | 403 | ALREADYAPPROVED | Observation approuvée : sa photo ne peut plus être remplacée sans clé admin/modérateur (>= 0.0.22) |
@@ -504,10 +553,10 @@ Champs `POST` en formulaire (`application/x-www-form-urlencoded` ou `multipart/f
 | POST | str | coordinates_lat | X | Latitude de l'observation, dans le rectangle du scope | >= 0.0.1 |
 | POST | str | coordinates_lon | X | Longitude de l'observation, dans le rectangle du scope | >= 0.0.1 |
 | POST | str | comment | | Remarque de l'observation (tronquée à 50 caractères, emojis retirés) | >= 0.0.1 |
-| POST | str | explanation | | Explications observation (emojis retirés) | >= 0.0.1 |
-| POST | int | categorie | X | ID de catégorie | >= 0.0.1 |
+| POST | str | explanation | | Explications observation (emojis retirés ; coupées à 1 000 caractères à la création depuis 0.0.44) | >= 0.0.1 |
+| POST | int | categorie | X | ID de catégorie ; depuis 0.0.44, une catégorie inconnue est refusée (désactivée : acceptée) | >= 0.0.1 |
 | POST | str | address | X | Adresse de l'observation (`rue, ville` : la ville est extraite si `cityid`/`cityname` sont absents). Depuis 0.0.36, sans `cityid` : espaces et ponctuation remis en forme, numéro de bâtiment, code postal et pays retirés (`12, rue X, 34000 Ville, France` → `rue X`), ville reconnue sans tenir compte de la casse, des accents, de « St » / « Saint », ou par son code postal (`includes/addresses.php`) ; la réponse ne change pas | >= 0.0.1 |
-| POST | int | time | X | Timestamp Unix de l'observation, en ms (13 chiffres) ou en secondes | >= 0.0.1 |
+| POST | int | time | X | Timestamp Unix de l'observation, en ms ou en secondes ; depuis 0.0.44, entre 2000 et le lendemain | >= 0.0.1 |
 | POST | str | version | | Version de l'application cliente | >= 0.0.1 |
 | POST | str | scope | X | Identifiant du scope | >= 0.0.1 |
 | POST | int | cityid | | Identifiant de la ville (ignoré s'il est inconnu) | >= 0.0.13 |
@@ -539,6 +588,7 @@ Erreurs :
 | ---- | ---- | --- |
 | 400 | PARAMNOTDEFINED | Champ obligatoire absent |
 | 400 | PARAMEMPTY | Champ obligatoire vide (sauf `scope`) |
+| 400 | PARAMINVALID | Coordonnées qui ne sont pas des nombres, date invalide ou catégorie inconnue (>= 0.0.44) |
 | 400 | USERTYPEREQUIRED | Aucun type d'usager fourni alors que l'instance en a plusieurs actifs (>= 0.0.42) |
 | 400 | USERTYPENOTALLOWED | Type d'usager interdit par la catégorie de l'observation (>= 0.0.43) |
 | 400 | USERSUBTYPENOTALLOWED | Sous-type fourni sans son type parent dans `usertypes` (>= 0.0.43) |
@@ -565,12 +615,14 @@ Version backend >= 0.0.14
 | ------------ | ---- | ----|------------ | ------------- | --------------|
 | URL | str | key | | Clé admin : pas de limitation anti-spam | >= 0.0.22 |
 | POST | str | tokenlist | X | Liste, séparée par une virgule des tokens d'observations (tokens inconnus ignorés) | >= 0.0.14 |
-| POST | int | time | X | Timestamp Unix, en ms (13 chiffres) ou en secondes | >= 0.0.14 |
+| POST | int | time | X | Timestamp Unix, en ms ou en secondes ; depuis 0.0.44, entre 2000 et le lendemain | >= 0.0.14 |
 | POST | str | comment | | Commentaire de résolution (tronqué à 50 caractères, emojis retirés) | >= 0.0.14 |
 | POST | str | version | | Version du client | >= 0.0.14 |
 
 La résolution est créée avec le statut 4 (« indiquée comme résolue »), à valider dans l'admin. Sa photo s'envoie
-ensuite avec `add_image.php?type=resolution` et le `token` / `secretid` de la résolution.
+ensuite avec `add_image.php?type=resolution` et le `token` / `secretid` de la résolution ; depuis la 0.0.44, elle n'est
+publique qu'une fois la résolution validée, et ne peut plus être remplacée par son auteur une fois la résolution traitée
+(403 `ALREADYAPPROVED`).
 
 ###### Retour
 
@@ -581,7 +633,8 @@ JSON : Retourne les informations d'identification de la résolution
 | str | token | Retourne le token généré (`R_` + 8 caractères) | >= 0.0.14 |
 | str | secretid | Retourne la clé secrete de la résolution | >= 0.0.14 |
 
-Erreurs : `PARAMNOTDEFINED` (400) si `tokenlist` ou `time` manque, `RATELIMITED` (429, >= 0.0.22),
+Erreurs : `PARAMNOTDEFINED` (400) si `tokenlist` ou `time` manque, `PARAMINVALID` (400, >= 0.0.44) si la date est invalide, `RATELIMITED` (429, >= 0.0.22),
+`TOOMANYOBSERVATIONS` (400, >= 0.0.44) au-delà de 50 observations sans clé admin/modérateur,
 `FUNCTIONERROR` (500) si aucun token de `tokenlist` n'existe, `MYSQLERROR` (500).
 
 ___
@@ -745,6 +798,15 @@ par adresse IP sur les 10 dernières minutes (réglage « Anti-spam » de l'admi
 défaut, 0 pour désactiver ; compté séparément pour chaque route, requêtes refusées comprises). Réponse : HTTP 429,
 code `RATELIMITED`, en-tête `Retry-After: 600`. Ne sont pas limitées : sur `create_issue.php`, les requêtes avec une
 clé admin ou modérateur ; sur `create_resolution.php`, celles avec une clé admin.
+
+## Limitation des essais et des photos (depuis 0.0.44)
+
+- **Clés et `secretid` incorrects** : après 30 échecs en 10 minutes depuis une adresse IP, `acl.php` et `approve.php`
+  (clés), `add_image.php` et `delete.php` (`secretid`) répondent 429 `RATELIMITED` avec `Retry-After: 600` ;
+  `generate_panel.php` sert alors le rendu public.
+- **Photos** (réglages de l'instance, désactivés par défaut) : nombre d'envois par adresse IP et par 10 minutes sur
+  `add_image.php` (`vigilo_ratelimit_photo`, sauf clé admin/modérateur) et dimensions maximales
+  (`vigilo_photo_max_megapixels`).
 
 ## Observations résolues anciennes (depuis 0.0.22)
 

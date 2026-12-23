@@ -21,7 +21,7 @@ Détails : `doc/FONCTIONNEMENT.md`, vocabulaire : `doc/GLOSSAIRE.md`.
 | Chemin | Contenu |
 |---|---|
 | `app/*.php` | Routes publiques de l'API (une route = un fichier), documentées dans `doc/REST_API.md` |
-| `app/includes/` | Code partagé : `common.php` (connexion, config), `functions.php`, `security.php`, `images.php`, `blur.php`, `webhooks.php`, `report.php` (rapport pour une collectivité), `problems.php` (problèmes : zones, correspondance), `password_links.php` (liens pour choisir son mot de passe), `updater.php`, `migrations.php`, `setup.php` (première installation), `version.php` |
+| `app/includes/` | Code partagé : `common.php` (connexion, config), `functions.php`, `security.php`, `images.php`, `blur.php`, `webhooks.php`, `report.php` (rapport pour une collectivité), `problems.php` (problèmes : zones, correspondance), `totp.php` (double authentification), `password_links.php` (liens pour choisir son mot de passe), `updater.php`, `migrations.php`, `setup.php` (première installation), `version.php` |
 | `app/admin/` | Panneau d'administration : `index.php` (menu, rôles autorisés par page), `inc/<page>.php`, `assets/` (Bootstrap 5, Leaflet, `admin.js`), `js/` |
 | `app/migrations/` | `schema-0.0.17.sql` (base de départ d'une installation neuve, plus ancienne version prise en charge) puis `init-X.Y.Z.sql` : migrations appliquées dans l'ordre des versions |
 | `config/` | Modèles de configuration (`config.php.docker` lit les variables d'environnement) |
@@ -50,8 +50,9 @@ Détails : `doc/FONCTIONNEMENT.md`, vocabulaire : `doc/GLOSSAIRE.md`.
   colonnes viennent de listes blanches, jamais des clés POST. Pas de requête construite avec une valeur brute.
 - **Admin** :
   - sortie HTML échappée avec `h()` ;
-  - toute action (lien ou formulaire) porte le jeton CSRF (`csrf_field()`, `csrf_query()`), vérifié pour toutes les
-    pages ;
+  - toute action est un POST avec le jeton CSRF : formulaire avec `csrf_field()`, ou lien avec `csrf_query()` (envoyé en
+    POST par `admin.js`) ;
+  - CSP : script en ligne avec `nonce="<?= h(csp_nonce()) ?>"`, pas d'attribut `onclick` ;
   - accès contrôlé par rôle dans `$menu` de `app/admin/index.php` (`admin`, `moderator`, `citystaff`) ; une page
     commence par le contrôle `in_array($_SESSION['role'], $menu[$page_name]['access'])` ;
   - actions privilégiées journalisées avec `audit_log('action', 'cible', $details)` ;
@@ -59,9 +60,11 @@ Détails : `doc/FONCTIONNEMENT.md`, vocabulaire : `doc/GLOSSAIRE.md`.
     réouverture après refus avec `data-reopen-modal` (voir `app/admin/assets/admin.js`) ;
   - pas de ressource externe (CDN) : les bibliothèques sont copiées dans `app/admin/assets/vendor/` ; en-têtes de
     sécurité (CSP, `Referrer-Policy: same-origin`).
+- **Clés** : lues avec `vigilo_request_key()` ; seule leur empreinte est en base (`role_key_hash()`, `role_key_sql()`).
 - **Photos** : les photos non approuvées sont pixelisées pour le public (`generate_panel.php`, `get_photo.php`) ;
-  ne jamais servir une photo non floutée / non pixelisée sans clé admin/modérateur ou lien signé (`exp` + `sig`,
-  `photo_signed_valid()`, variable `{{photo_full_url}}` des webhooks).
+  ne jamais servir une photo non floutée / non pixelisée sans clé admin/modérateur, laissez-passer (`pkey`) ou lien signé
+  (`exp` + `sig`, `photo_signed_valid()`, variable `{{photo_full_url}}` des webhooks) ; la photo d'une résolution n'est
+  indiquée par `get_resolutions.php` qu'une fois validée.
 - **Migrations** (`app/migrations/init-X.Y.Z.sql`) :
   - un fichier par version, **rejouable** (`CREATE TABLE IF NOT EXISTS`, `INSERT IGNORE`…) ;
   - MySQL ne connaît pas `ADD COLUMN IF NOT EXISTS` ni `DROP COLUMN IF EXISTS` : utiliser le motif conditionnel

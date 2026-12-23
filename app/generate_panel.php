@@ -36,17 +36,14 @@ header("Content-type: image/jpeg");
 require_once("$cwd/includes/functions.php");
 require_once("$cwd/includes/images.php");
 require_once("$cwd/includes/handle.php");
+require_once("$cwd/includes/security.php");
 
 $caches_path  = "$cwd" . '/' . $config['DATA_PATH'] . "caches/";
 $images_path  = "$cwd" . '/' . $config['DATA_PATH'] . "images/";
 $MAX_IMG_SIZE = 1024; // For limit attack
 $resize_width = $MAX_IMG_SIZE; // default width
 
-if (isset($_GET['key'])) {
-    $key = $_GET['key'];
-} else {
-    $key = Null;
-}
+$key = vigilo_request_key();
 
 /* Token is mandatory */
 if (!isset($_GET['token'])) {
@@ -65,6 +62,11 @@ if (isset($_GET["s"]) && is_numeric($_GET["s"]) && intval($_GET["s"]) > 0 && int
     $resize_width = intval($_GET["s"]);
 }
 
+# Optional (setting vigilo_panel_fixed_sizes): a few sizes only, so that the cache stays small
+if (vigilo_config_int($db, 'vigilo_panel_fixed_sizes') === 1) {
+    $resize_width = panel_fixed_width($resize_width);
+}
+
 # Public display mode of a non-approved photo (pixelated or substitute, vigilo_shownonapproved)
 $nonapproved_mode = vigilo_nonapproved_photo_mode($db);
 
@@ -74,7 +76,12 @@ $nonapproved_mode = vigilo_nonapproved_photo_mode($db);
 $img_filename = $caches_path . $token . '_p3_' . $nonapproved_mode . '_w' . $resize_width . '.jpg';
 
 $role       = getrole($key, $acls);
-$privileged = ($role == "admin" || $role == "moderator");
+$privileged = ($role == "admin" || $role == "moderator" || (isset($_GET['pkey']) && photo_pass_valid($db, $_GET['pkey'])));
+
+# Too many wrong secretid from this address: the public rendering, without checking it
+if ($secretid !== Null && auth_blocked($db, 'bad_secret')) {
+    $secretid = Null;
+}
 
 ## Use caches if available (public rendering only)
 if (!$privileged && $secretid === Null && file_exists($img_filename)) {
@@ -91,7 +98,10 @@ if (mysqli_num_rows($query) != 1) {
 
 $result        = mysqli_fetch_array($query);
 $approved      = $result['obs_approved'];
-$AdminOrAuthor = ($privileged || ($secretid !== Null && $secretid === $result['obs_secretid']));
+$AdminOrAuthor = ($privileged || ($secretid !== Null && hash_equals((string) $result['obs_secretid'], $secretid)));
+if ($secretid !== Null && !$AdminOrAuthor) {
+    auth_failed($db, 'bad_secret');
+}
 
 $filepath = $images_path . basename($token) . '.jpg';
 $found    = file_exists($filepath);

@@ -269,7 +269,7 @@ $default_ut    = $default_row && is_numeric($default_row['config_value']) ? intv
     </form>
   </div>
 </div>
-<script>
+<script nonce="<?= h(csp_nonce()) ?>">
   (function () {
     var form = document.querySelector('#usertypeDeleteModal form');
     if (!form) { return; }

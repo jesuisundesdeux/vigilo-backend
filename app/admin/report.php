@@ -33,6 +33,10 @@ if (!isset($_SESSION['login']) || !isset($_SESSION['role']) || !in_array($_SESSI
 }
 
 require_once('../includes/common.php');
+if (!vigilo_session_valid($db)) {
+  header('Location: login.php');
+  exit;
+}
 require_once('../includes/functions.php');
 require_once('../includes/handle.php');
 require_once('../includes/report.php');

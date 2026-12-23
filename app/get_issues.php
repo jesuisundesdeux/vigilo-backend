@@ -564,8 +564,8 @@ ORDER BY obs_time DESC
 if (!debug_backtrace()) {
   $export = new GetIssues();
 
-  if (isset($_GET['key'])) {
-    $export->setAuthKey($_GET['key']);
+  if (vigilo_request_key() !== null) {
+    $export->setAuthKey(vigilo_request_key());
   }
 
   if (isset($_GET['format'])) {

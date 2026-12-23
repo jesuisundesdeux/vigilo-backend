@@ -22,6 +22,7 @@ if (!isset($page_name) || !isset($_SESSION['role']) || !in_array($_SESSION['role
 }
 
 require_once(__DIR__ . '/../../includes/password_links.php');
+require_once(__DIR__ . '/../../includes/totp.php');
 
 define('ACCOUNT_PASSWORD_MIN_LENGTH', VIGILO_PASSWORD_MIN_LENGTH);
 define('ACCOUNT_ROLE_CITY_MAX_LENGTH', 255);
@@ -69,21 +70,6 @@ if (!function_exists('account_clean_city_list')) {
     }
 }
 
-if (!function_exists('account_mask_key')) {
-    function account_mask_key($key)
-    {
-        $key = (string) $key;
-        $len = strlen($key);
-        if ($len == 0) {
-            return '';
-        }
-        if ($len <= 8) {
-            return str_repeat('•', $len);
-        }
-        return substr($key, 0, 4) . str_repeat('•', 8) . substr($key, -4);
-    }
-}
-
 if (!function_exists('account_new_key')) {
     function account_new_key()
     {
@@ -105,6 +91,16 @@ if (!function_exists('account_link_message')) {
             (valable ' . VIGILO_PASSWORD_LINK_HOURS . ' heures, une seule fois ; il ne sera plus affiché) :
             <div class="input-group input-group-sm mt-2"><input class="form-control font-monospace" type="text" readonly value="' . h($url) . '" id="password-link-' . intval($role_id) . '" aria-label="Lien">
             <button class="btn btn-outline-secondary" type="button" data-copy="#password-link-' . intval($role_id) . '"><i class="bi bi-clipboard"></i> Copier</button></div>');
+    }
+}
+
+/* Message with a new key: shown once (only its hash is stored) */
+if (!function_exists('account_key_message')) {
+    function account_key_message($role_id, $key)
+    {
+        return array('success', 'Clé API du compte <strong>#' . intval($role_id) . '</strong>, à transmettre à la personne (elle ne sera plus affichée) :
+            <div class="input-group input-group-sm mt-2"><input class="form-control font-monospace" type="text" readonly value="' . h($key) . '" id="account-key-' . intval($role_id) . '" aria-label="Clé API">
+            <button class="btn btn-outline-secondary" type="button" data-copy="#account-key-' . intval($role_id) . '"><i class="bi bi-clipboard"></i> Copier</button></div>');
     }
 }
 
@@ -157,14 +153,24 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
     $query_check = mysqli_query($db, "SELECT role_id FROM obs_roles WHERE role_id = " . $roleid . " LIMIT 1");
     if ($query_check && mysqli_fetch_array($query_check)) {
         $new_key = account_new_key();
-        if (mysqli_query($db, "UPDATE obs_roles SET role_key = '" . mysqli_real_escape_string($db, $new_key) . "' WHERE role_id = " . $roleid)) {
+        // An expired date would make the new key useless
+        if (mysqli_query($db, "UPDATE obs_roles SET role_key = '" . role_key_hash($new_key) . "', role_key_hint = '" . role_key_hint($new_key) . "',
+                               role_key_expires = IF(role_key_expires < " . time() . ", 0, role_key_expires) WHERE role_id = " . $roleid)) {
             audit_log('account_key_regenerate', 'role:' . $roleid);
-            $messages[] = array('success', 'Nouvelle clé générée pour le compte <strong>#' . $roleid . '</strong>.');
+            $messages[] = account_key_message($roleid, $new_key);
         } else {
             $messages[] = array('danger', 'Impossible de régénérer la clé du compte <strong>#' . $roleid . '</strong>.');
         }
     } else {
         $messages[] = array('warning', 'Compte <strong>#' . $roleid . '</strong> introuvable.');
+    }
+} elseif (isset($_POST['role_id']) && isset($_POST['totp_reset'])) {
+    $roleid = intval($_POST['role_id']);
+    if (totp_disable($db, $roleid) && mysqli_affected_rows($db) > 0) {
+        audit_log('totp_reset', 'role:' . $roleid);
+        $messages[] = array('success', 'Double authentification désactivée pour le compte <strong>#' . $roleid . '</strong>.');
+    } else {
+        $messages[] = array('warning', 'Double authentification déjà désactivée pour le compte <strong>#' . $roleid . '</strong>.');
     }
 } elseif (isset($_POST['role_id'])) {
     /* POST: create (role_id 0) or edit an account. Only the columns below can be changed. */
@@ -290,16 +296,32 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
         if (!preg_match('/^[A-Za-z0-9]{20,64}$/', $provided_key)) {
             $errors[] = 'La clé fournie doit contenir de 20 à 64 lettres ou chiffres.';
         } else {
-            $query_key = mysqli_query($db, "SELECT role_id, role_login, role_name FROM obs_roles WHERE role_key = '" . mysqli_real_escape_string($db, $provided_key) . "' AND role_id <> " . $roleid . " LIMIT 1");
+            $query_key = mysqli_query($db, "SELECT role_id, role_login, role_name FROM obs_roles WHERE " . role_key_sql($db, $provided_key) . " AND role_id <> " . $roleid . " LIMIT 1");
             if (!$query_key) {
                 $errors[] = 'Impossible de vérifier la clé fournie, merci de réessayer.';
             } elseif ($dup_key = mysqli_fetch_array($query_key)) {
                 // Name the conflicting account so the admin can see which one already holds the key
                 $dup_who   = (string) $dup_key['role_login'] !== '' ? 'login <strong>' . h($dup_key['role_login']) . '</strong>' : 'rôle ' . h($dup_key['role_name']);
                 $errors[]  = 'Cette clé est déjà utilisée par le compte <strong>#' . intval($dup_key['role_id']) . '</strong> (' . $dup_who . ').';
-            } elseif ($creating || $provided_key !== (string) $old['role_key']) {
-                $set['role_key']     = $provided_key;
+            } elseif ($creating || !role_key_matches($provided_key, $old['role_key'])) {
+                $set['role_key']      = role_key_hash($provided_key);
+                $set['role_key_hint'] = role_key_hint($provided_key);
                 $changes['role_key'] = '(clé fournie)';
+            }
+        }
+    }
+
+    // Optional last day of the key (empty: no expiry)
+    if ($old && isset($_POST['role_key_expires']) && is_string($_POST['role_key_expires'])) {
+        $expires_text = trim($_POST['role_key_expires']);
+        $expires_day  = DateTime::createFromFormat('!Y-m-d', $expires_text);
+        if ($expires_text !== '' && (!$expires_day || $expires_day->format('Y-m-d') !== $expires_text)) {
+            $errors[] = 'Date de fin de la clé invalide.';
+        } else {
+            $expires = $expires_text === '' ? 0 : $expires_day->setTime(23, 59, 59)->getTimestamp();
+            if ($expires !== intval(isset($old['role_key_expires']) ? $old['role_key_expires'] : 0)) {
+                $set['role_key_expires']     = (string) $expires;
+                $changes['role_key_expires'] = $expires_text === '' ? '(aucune)' : $expires_text;
             }
         }
     }
@@ -311,7 +333,7 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
         $messages[] = array('warning', $creating ? 'Le compte n\'a pas été ajouté.' : 'Le compte <strong>#' . $roleid . '</strong> n\'a pas été modifié.');
         // Reopens the window with what was typed (never the password)
         $reopen = array('role_id' => $roleid, 'role_password' => '', 'role_city' => array());
-        foreach (array('role_name', 'role_owner', 'role_login', 'role_key') as $field) {
+        foreach (array('role_name', 'role_owner', 'role_login', 'role_key', 'role_key_expires') as $field) {
             $reopen[$field] = isset($_POST[$field]) && is_string($_POST[$field]) ? $_POST[$field] : '';
         }
         $reopen['password_link_new'] = !empty($_POST['password_link_new']);
@@ -326,7 +348,9 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
         }
     } elseif ($creating) {
         if (!isset($set['role_key'])) {
-            $set['role_key'] = account_new_key();
+            $new_key              = account_new_key();
+            $set['role_key']      = role_key_hash($new_key);
+            $set['role_key_hint'] = role_key_hint($new_key);
         }
         $columns = array();
         $inserts = array();
@@ -339,6 +363,9 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
             $new_id = intval(mysqli_insert_id($db));
             audit_log('account_create', 'role:' . $new_id, $changes);
             $messages[] = array('success', 'Compte <strong>#' . $new_id . '</strong> (' . h($set['role_name']) . ') ajouté.');
+            if (isset($new_key)) {
+                $messages[] = account_key_message($new_id, $new_key);
+            }
             if ($want_link) {
                 $messages[] = account_link_message($db, $new_id, $current_login);
             }
@@ -361,6 +388,10 @@ if (isset($_POST['role_id']) && isset($_POST['password_link'])) {
             if ($is_self && isset($set['role_login'])) {
                 $_SESSION['login'] = $set['role_login'];
                 $current_login     = $set['role_login'];
+            }
+            if ($is_self && isset($set['role_password'])) {
+                // The other sessions of the account stop, not this one
+                $_SESSION['auth'] = vigilo_session_fingerprint($set['role_password']);
             }
             $messages[] = array('success', 'Compte <strong>#' . $roleid . '</strong> mis à jour.');
             if ($want_link) {
@@ -388,7 +419,7 @@ $self_url   = '?page=' . urlencode($page_name);
   <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
     <h2 class="h5 mb-0"><i class="bi bi-people"></i> Comptes</h2>
     <button class="btn btn-sm btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#accountModal" data-title="Ajouter un compte"
-            data-fill="<?= h(json_encode(array('role_id' => 0, 'role_name' => 'moderator', 'role_owner' => '', 'role_login' => '', 'role_password' => '', 'role_key' => '', 'role_city' => array(), 'is_self' => false))) ?>"><i class="bi bi-person-plus"></i> Ajouter un compte</button>
+            data-fill="<?= h(json_encode(array('role_id' => 0, 'role_name' => 'moderator', 'role_owner' => '', 'role_login' => '', 'role_password' => '', 'role_key' => '', 'role_key_expires' => '', 'role_city' => array(), 'is_self' => false))) ?>"><i class="bi bi-person-plus"></i> Ajouter un compte</button>
   </div>
   <div class="table-responsive">
     <table class="table table-hover align-middle table-admin mb-0">
@@ -414,6 +445,9 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
     $is_self     = $current_login !== '' && (string) $result_role['role_login'] === $current_login;
     $role_key    = (string) $result_role['role_key'];
     $role_name   = (string) $result_role['role_name'];
+    $key_hint    = !empty($result_role['role_key_hint']) ? $result_role['role_key_hint'] : '';
+    $key_expires = !empty($result_role['role_key_expires']) ? intval($result_role['role_key_expires']) : 0;
+    $has_totp    = !empty($result_role['role_totp_secret']);
     $role_cities = $role_name === 'citystaff' ? account_parse_role_cities($result_role['role_city']) : array();
     foreach ($role_cities as $role_city) {
         if (!in_array($role_city, $city_options, true)) {
@@ -421,7 +455,8 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
         }
     }
     $role_fill   = array('role_id' => $role_id, 'role_name' => $role_name, 'role_owner' => (string) $result_role['role_owner'],
-                         'role_login' => (string) $result_role['role_login'], 'role_password' => '', 'role_key' => '', 'role_city' => $role_cities, 'is_self' => $is_self);
+                         'role_login' => (string) $result_role['role_login'], 'role_password' => '', 'role_key' => '',
+                         'role_key_expires' => $key_expires ? date('Y-m-d', $key_expires) : '', 'role_city' => $role_cities, 'is_self' => $is_self);
 
     $forms .= '<form method="POST" action="' . h($self_url) . '" id="' . h($key_form) . '">'
             . csrf_field()
@@ -430,7 +465,9 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
             . '<form method="POST" action="' . h($self_url) . '" id="role' . $role_id . 'linkform">'
             . csrf_field()
             . '<input type="hidden" name="role_id" value="' . $role_id . '" />'
-            . '<input type="hidden" name="password_link" value="1" /></form>';
+            . '<input type="hidden" name="password_link" value="1" /></form>'
+            . ($has_totp ? '<form method="POST" action="' . h($self_url) . '" id="role' . $role_id . 'totpform">' . csrf_field()
+            . '<input type="hidden" name="role_id" value="' . $role_id . '" /><input type="hidden" name="totp_reset" value="1" /></form>' : '');
     $can_link    = (string) $result_role['role_login'] !== '' && in_array($role_name, array('admin', 'citystaff'), true);
 ?>
         <tr<?= $is_self ? ' class="table-active"' : '' ?>>
@@ -440,7 +477,8 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
             <?php if ($is_self) { ?><span class="badge text-bg-light border ms-1">vous</span><?php } ?>
           </td>
           <td><?= h($result_role['role_owner']) ?></td>
-          <td class="d-none d-sm-table-cell"><?= $result_role['role_login'] !== '' ? '<code>' . h($result_role['role_login']) . '</code>' : '<span class="text-body-secondary small">clé API seule</span>' ?></td>
+          <td class="d-none d-sm-table-cell"><?= $result_role['role_login'] !== '' ? '<code>' . h($result_role['role_login']) . '</code>' : '<span class="text-body-secondary small">clé API seule</span>' ?>
+            <?php if ($has_totp) { ?><span class="badge text-bg-success" title="Double authentification activée"><i class="bi bi-shield-check"></i> 2FA</span><?php } ?></td>
           <td class="d-none d-lg-table-cell small">
             <?php if ($role_name === 'citystaff') { echo $role_cities ? h(implode(', ', $role_cities)) : '<span class="badge text-bg-warning">aucune ville</span>'; } else { echo '<span class="text-body-secondary">—</span>'; } ?>
           </td>
@@ -448,8 +486,10 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
 <?php if ($role_key === '') { ?>
             <span class="badge text-bg-warning">aucune clé</span>
 <?php } else { ?>
-            <code class="account-key" data-key="<?= h($role_key) ?>" data-masked="<?= h(account_mask_key($role_key)) ?>"><?= h(account_mask_key($role_key)) ?></code>
-            <button type="button" class="btn btn-sm btn-outline-secondary ms-1 account-key-toggle" title="Afficher / masquer la clé" aria-label="Afficher la clé"><i class="bi bi-eye"></i></button>
+            <?= $key_hint !== '' ? '<code>' . h(str_replace('...', '…', $key_hint)) . '</code>' : '<span class="text-body-secondary small">enregistrée</span>' ?>
+<?php   if ($key_expires) { ?>
+            <span class="badge text-bg-<?= $key_expires < time() ? 'danger' : 'light border' ?>"><?= $key_expires < time() ? 'expirée le ' : 'jusqu\'au ' ?><?= h(date('d/m/Y', $key_expires)) ?></span>
+<?php   } ?>
 <?php } ?>
             <button type="submit" class="btn btn-sm btn-outline-warning ms-1" form="<?= h($key_form) ?>" title="Générer une nouvelle clé" aria-label="Générer une nouvelle clé" data-confirm="Générer une nouvelle clé API pour le compte #<?= $role_id ?> ? L'ancienne clé ne fonctionnera plus."><i class="bi bi-arrow-repeat"></i></button>
           </td>
@@ -458,6 +498,9 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
                     data-title="Modifier le compte #<?= $role_id ?>" data-fill="<?= h(json_encode($role_fill)) ?>"><i class="bi bi-pencil"></i><span class="d-none d-lg-inline"> Modifier</span></button>
 <?php if ($can_link) { ?>
             <button type="submit" class="btn btn-sm btn-outline-secondary" form="role<?= $role_id ?>linkform" title="Lien pour choisir le mot de passe" data-confirm="Créer un lien pour que le compte #<?= $role_id ?> choisisse son mot de passe ? Les liens précédents de ce compte ne fonctionneront plus."><i class="bi bi-link-45deg"></i><span class="d-none d-lg-inline"> Lien</span></button>
+<?php } ?>
+<?php if ($has_totp && !$is_self) { ?>
+            <button type="submit" class="btn btn-sm btn-outline-secondary" form="role<?= $role_id ?>totpform" title="Désactiver la double authentification (téléphone perdu)" data-confirm="Désactiver la double authentification du compte #<?= $role_id ?> ? Vérifier d'abord que la demande vient bien de cette personne."><i class="bi bi-shield-x"></i><span class="visually-hidden">Désactiver la double authentification</span></button>
 <?php } ?>
 <?php if (!$is_self) { ?>
             <a class="btn btn-sm btn-outline-danger" href="<?= h($self_url) ?>&amp;action=delete&amp;roleid=<?= $role_id ?><?= h(csrf_query()) ?>" data-confirm="Merci de valider la suppression du compte #<?= $role_id ?>" title="Supprimer"><i class="bi bi-trash"></i><span class="d-none d-lg-inline"> Supprimer</span></a>
@@ -471,7 +514,7 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
     </table>
   </div>
   <div class="card-body py-2">
-    <p class="small text-body-secondary mb-0 d-xl-none">La clé API de chaque compte s'affiche sur un écran plus large.</p>
+    <p class="small text-body-secondary mb-0 d-xl-none">Le début et la fin de la clé API de chaque compte s'affichent sur un écran plus large.</p>
   </div>
 </div>
 <?= $forms ?>
@@ -519,6 +562,11 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
             <input type="text" class="form-control font-monospace" id="role_key" name="role_key" maxlength="64" pattern="[A-Za-z0-9]{20,64}" autocomplete="off" spellcheck="false" />
             <div class="form-text" data-account-key></div>
           </div>
+          <div class="col-12">
+            <label class="form-label" for="role_key_expires">Dernier jour de validité de la clé <span class="text-body-secondary small">(facultatif)</span></label>
+            <input type="date" class="form-control w-auto" id="role_key_expires" name="role_key_expires" />
+            <div class="form-text">Vide : la clé n'expire pas.</div>
+          </div>
           <div class="col-12" data-account-cities>
             <label class="form-label" for="role_city">Villes du compte citystaff</label>
             <select class="form-select" id="role_city" name="role_city[]" multiple size="<?= intval(min(8, max(3, count($city_options)))) ?>">
@@ -529,7 +577,7 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
             <div class="form-text">Ctrl / Cmd + clic pour une sélection multiple.</div>
           </div>
         </div>
-        <p class="small text-body-secondary mt-3 mb-0" data-account-new>Une clé API est générée à la création du compte.</p>
+        <p class="small text-body-secondary mt-3 mb-0" data-account-new>Une clé API est générée à la création du compte et affichée une seule fois.</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
@@ -542,7 +590,7 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
 <div hidden data-reopen-modal="#accountModal" data-title="<?= $reopen['role_id'] ? 'Modifier le compte #' . intval($reopen['role_id']) : 'Ajouter un compte' ?>" data-fill="<?= h(json_encode($reopen)) ?>"></div>
 <?php } ?>
 
-<script>
+<script nonce="<?= h(csp_nonce()) ?>">
   // Account window: cities only for a citystaff, own role locked, password hint
   (function () {
     var form = document.querySelector('#accountModal form');
@@ -569,23 +617,6 @@ while ($query_role && ($result_role = mysqli_fetch_array($query_role))) {
       form.querySelector('[data-account-key]').textContent = 'Clé générée par la personne dans l\'application web (« Devenir modérateur »), 20 à 64 lettres ou chiffres. '
         + (creating ? 'Vide : une clé est générée.' : 'Vide : clé inchangée.');
       sync();
-    });
-  })();
-
-  // Show / hide the full API key
-  (function () {
-    document.querySelectorAll('.account-key-toggle').forEach(function (button) {
-      button.addEventListener('click', function () {
-        var code = button.parentNode.querySelector('.account-key');
-        if (!code) {
-          return;
-        }
-        var shown = code.getAttribute('data-shown') === '1';
-        code.textContent = shown ? code.getAttribute('data-masked') : code.getAttribute('data-key');
-        code.setAttribute('data-shown', shown ? '0' : '1');
-        button.innerHTML = shown ? '<i class="bi bi-eye"></i>' : '<i class="bi bi-eye-slash"></i>';
-        button.setAttribute('aria-label', shown ? 'Afficher la clé' : 'Masquer la clé');
-      });
     });
   })();
 </script>

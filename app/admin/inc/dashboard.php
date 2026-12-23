@@ -90,6 +90,28 @@ $stats[] = array('label' => 'Problèmes', 'value' => $problem_stats['problems'],
                           . ' % des observations publiées rattachées (' . $problem_stats['attached'] . ' / ' . $problem_stats['published'] . ')'
                           . ' · ' . $problem_stats['active'] . ' actif(s)');
 
+/* Reverse proxy not declared: the limits per address apply to all the visitors together */
+// Backups made by the updater of a version before 0.0.44: moved outside the web site
+if ($is_admin && glob(dirname(__FILE__) . '/../../' . $config['DATA_PATH'] . 'caches/updates/backup-*', GLOB_ONLYDIR)) {
+    require_once(dirname(__FILE__) . '/../../includes/updater.php');
+    try {
+        vigilo_move_old_backups();
+    } catch (Exception $e) {
+        error_log('[WARNING] UPDATE: ' . $e->getMessage());
+    }
+}
+if ($is_admin && vigilo_proxy_undeclared()) {
+?>
+<div class="alert alert-warning" role="alert">
+  <h2 class="h6"><i class="bi bi-exclamation-triangle"></i> Proxy inverse non déclaré</h2>
+  L'instance reçoit toutes les requêtes avec l'adresse du proxy (<code><?= h(vigilo_client_ip()) ?></code>) au lieu de celle des visiteurs :
+  les limites par adresse IP (envois, connexions) sont partagées par tout le monde et le journal n'indique pas la bonne adresse.
+  Avec l'image Docker, indiquer le réseau du proxy dans la variable <code>VIGILO_TRUSTED_PROXIES</code> (par exemple <code>172.16.0.0/12</code>) puis
+  relancer <code>docker compose up -d</code> ; sinon, activer <code>mod_remoteip</code> (Apache) ou <code>real_ip</code> (nginx).
+</div>
+<?php
+}
+
 /* First configuration: steps left (admins), with the listing in vigilo-conf */
 require_once(dirname(__FILE__) . '/setup_checklist.php');
 if ($is_admin) {

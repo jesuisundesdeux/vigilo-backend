@@ -31,11 +31,10 @@ header('Access-Control-Allow-Origin: *');
 
 $error_prefix = 'CREATE_RESOLUTION';
 
-if (isset($_GET['key'])) {
-    $key = $_GET['key'];
-} else {
-    $key = Null;
-}
+// Observations resolved at once without a moderator key
+define('VIGILO_RESOLUTION_MAX_OBSERVATIONS', 50);
+
+$key = vigilo_request_key();
 
 $update = 0;
 
@@ -57,7 +56,7 @@ if (isset($_POST['token']) AND !empty($_POST['token'])) {
 # FIXME : consider updates
 if (!$update) {
     # Generate a unique ID
-    $secretid = str_replace('.', '', uniqid('', true));
+    $secretid = vigilo_secret_id();
     
     # Generate a unique token
     $token = 'R_' . tokenGenerator(4);
@@ -76,13 +75,14 @@ if (!isset($_POST['tokenlist']) || !isset($_POST['time'])) {
 }
 
 $tokenlist = mysqli_real_escape_string($db, $_POST['tokenlist']);
-$tokenlist = explode(',', $tokenlist);
+$tokenlist = array_values(array_unique(array_filter(array_map('trim', explode(',', $tokenlist)), 'strlen')));
+if (count($tokenlist) > VIGILO_RESOLUTION_MAX_OBSERVATIONS && !in_array(getrole($key, $acls), array('admin', 'moderator'), true)) {
+    jsonError($error_prefix, "Too many observations (" . VIGILO_RESOLUTION_MAX_OBSERVATIONS . " at most)", "TOOMANYOBSERVATIONS", 400);
+}
 
-$time      = mysqli_real_escape_string($db, $_POST['time']);
-
-/* If time is sent in ms */
-if (strlen($time) == 13) {
-    $time = floor($time / 1000);
+$time = vigilo_posted_time($_POST['time']);
+if ($time === null) {
+    jsonError($error_prefix, "Invalid date", "PARAMINVALID", 400);
 }
 
 # Handle optional fields

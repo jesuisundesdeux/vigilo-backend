@@ -177,10 +177,25 @@ function updateResolution($fields, $resolutionid)
 
     if (!empty($query_update)) {
         $query_update = substr($query_update, 0, -1);
+        if (array_key_exists('resolution_status', $fields)) {
+            $status_query = mysqli_query($db, "SELECT resolution_status FROM obs_resolutions WHERE resolution_id = '" . $resolutionid . "' LIMIT 1");
+            $status_row   = $status_query ? mysqli_fetch_array($status_query) : null;
+            if ($status_row && intval($status_row['resolution_status']) !== intval($fields['resolution_status'])) {
+                addResolutionHistory($resolutionid, $fields['resolution_status']);
+            }
+        }
         mysqli_query($db,"UPDATE obs_resolutions SET " . $query_update . " WHERE resolution_id = '" . $resolutionid . "'");
         flushImagesCacheResolution($resolutionid);
     }
     return True;
+}
+
+/* Follow-up of a resolution (#388): a row per change of status, shown by get_resolutions.php */
+function addResolutionHistory($resolutionid, $status)
+{
+    global $db;
+    mysqli_query($db, "INSERT INTO obs_resolutions_history (history_resolutionid, history_status, history_time)
+                       VALUES (" . intval($resolutionid) . ", " . intval($status) . ", " . time() . ")");
 }
 
 function addObsToResolution($obsid, $resolutionid)
@@ -200,6 +215,7 @@ function delObsToResolution($obsid, $resolutionid)
     $query_resolution = mysqli_query($db, "SELECT * FROM obs_resolutions_tokens WHERE restok_resolutionid='" . $resolutionid . "'");
     if (mysqli_num_rows($query_resolution) == 0) {
         mysqli_query($db, "DELETE FROM obs_resolutions WHERE resolution_id='" . $resolutionid . "'");
+        mysqli_query($db, "DELETE FROM obs_resolutions_history WHERE history_resolutionid=" . intval($resolutionid));
     }
 }
 
@@ -225,6 +241,9 @@ function addResolution($fields, $obsidlist)
                                                                     `resolution_status`)
                                                          VALUES ("' . $fields['resolution_token'] . '","' . $fields['resolution_secretid'] . '","' . $fields['resolution_app_version'] . '","' . $fields['resolution_comment'] . '","' . $fields['resolution_time'] . '","' . $fields['resolution_status'] . '")');
         $resolution_id = mysqli_insert_id($db);
+        if ($resolution_id) {
+            addResolutionHistory($resolution_id, $fields['resolution_status']);
+        }
         
         foreach ($obsidlist as $obs) {
             addObsToResolution($obs, $resolution_id);

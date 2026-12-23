@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.0.44
+
+### Suivi des résolutions (#388)
+- **Nouvelle route `get_resolutions.php?token=`** : résolutions d'une observation publiée, avec leur état, l'historique
+  de leurs changements d'état et les autres observations concernées. La **photo** n'est indiquée que lorsque la
+  résolution est **validée**, et le commentaire d'une résolution déclarée dans l'application qu'une fois traitée par
+  l'association ou la collectivité. L'application web l'affiche dans l'onglet « Suivi » d'une observation.
+- L'historique est enregistré à partir de cette version ; pour les résolutions existantes, il commence à leur état actuel.
+
+### Résolutions déclarées dans l'application
+- **La photo d'une résolution n'est publique qu'une fois la résolution validée** (état 1), comme celle d'une
+  observation : `get_photo.php` répond sinon 403 `NOTALLOWED`, sauf avec une clé modérateur. La variable
+  `{{resolution_photo_url}}` des webhooks est vide jusque-là.
+- Une fois la résolution traitée, son auteur ne peut plus en remplacer la photo (403 `ALREADYAPPROVED`).
+- 50 observations au plus par résolution sans clé modérateur (400 `TOOMANYOBSERVATIONS`).
+
+### Contrôle des données reçues (`create_issue.php`, `create_resolution.php`)
+- Refusées avec 400 `PARAMINVALID` : coordonnées qui ne sont pas des nombres, date invalide, antérieure à 2000 ou à plus
+  d'un jour dans le futur (observations et résolutions), catégorie inconnue. Une catégorie désactivée reste acceptée
+  (applications pas à jour).
+- Explication d'une nouvelle observation coupée à 1 000 caractères.
+- Les observations existantes ne changent pas et restent modifiables.
+
+### Clés API
+- **Seule une empreinte des clés est enregistrée** : une clé n'est affichée qu'une fois, à sa création ou à sa
+  régénération (page « Comptes »). Les clés existantes continuent de fonctionner sans rien changer.
+- Clé acceptée dans l'en-tête **`X-Vigilo-Key`** (le paramètre `key` reste accepté) et **date de fin de validité**
+  facultative par compte.
+- `acl.php` donne à un modérateur, quand la clé est envoyée dans l'en-tête, un **laissez-passer temporaire pour les
+  photos** (`photo_pass`, 24 heures), à la place de la clé dans l'adresse des images.
+- Clés et `secretid` incorrects : 30 essais au plus par adresse IP et par 10 minutes (réponse 429 ensuite).
+- `secretid` tiré au hasard sur 128 bits et retiré des messages d'erreur.
+
+### Administration
+- **Double authentification facultative** (page « Double authentification », sous le login) : code d'une application du
+  téléphone à la connexion, codes de secours. Un admin peut la désactiver pour un autre compte (page « Comptes »).
+- Une session s'arrête dès que le compte est supprimé, ou que son rôle, son login ou son mot de passe change ; durée
+  maximale de 24 heures (8 heures sans activité, comme avant).
+- Les actions des listes (approuver, supprimer…) sont envoyées en POST : plus aucune adresse ne modifie de données. Un
+  lien d'action enregistré en favori ne fonctionne donc plus.
+- Politique de sécurité du contenu (CSP) pour les scripts, et `Strict-Transport-Security` quand l'admin est en https.
+- **Avertissement sur l'accueil** quand un proxy inverse n'est pas déclaré (`VIGILO_TRUSTED_PROXIES`).
+- Comptes citystaff : photo d'une résolution limitée à leurs villes ; une résolution ne se modifie que si **toutes** ses
+  observations sont dans leurs villes (consultation sinon).
+
+### Réglages facultatifs (page « Configuration », désactivés par défaut)
+- Nombre maximal de photos envoyées par adresse IP (`vigilo_ratelimit_photo`), dimensions maximales d'une photo
+  (`vigilo_photo_max_megapixels`) et tailles d'image servies limitées à 150, 400, 800 et 1 024 pixels
+  (`vigilo_panel_fixed_sizes`).
+
+### Sauvegardes et journaux
+- Les sauvegardes faites avant une mise à jour (hébergement classique) sont rangées **hors du site web** quand
+  l'hébergement le permet, sinon dans `caches/updates/` ; dans les deux cas, dans un dossier au nom impossible à deviner et
+  réservé au compte du serveur web. Celles qui existent y sont déplacées à l'ouverture de l'accueil ou de la page
+  « Mises à jour », qui indique leur emplacement.
+- Les commentaires et explications des observations ne sont plus écrits dans le journal PHP.
+
+### Divers
+- Les téléchargements en https ne suivent plus de redirection vers http.
+- CI : actions GitHub fixées à un commit, mises à jour proposées par Dependabot, analyse CodeQL.
+- Migration `init-0.0.44.sql` : colonnes `role_key_hint`, `role_key_expires`, `role_totp_*` de `obs_roles`, table
+  `obs_resolutions_history`. Revenir à une version antérieure demande de restaurer la sauvegarde de la base (les
+  versions précédentes ne reconnaissent pas les empreintes des clés).
+
 ## 0.0.43
 
 ### Type d'usager et date de fin dans l'éditeur web (#382, #383)

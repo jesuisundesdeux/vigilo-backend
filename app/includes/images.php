@@ -48,6 +48,27 @@ function hasAllowedType($filepath)
     return in_array($detectedType,$allowedTypes);
 }
 
+/* Dimensions read in the header of the file, before decoding it (setting in megapixels, 0 = no limit) */
+function photo_size_allowed($filepath, $max_megapixels)
+{
+    if ($max_megapixels <= 0) {
+        return true;
+    }
+    $size = @getimagesize($filepath);
+    return $size && $size[0] * $size[1] <= $max_megapixels * 1000000;
+}
+
+/* Width served by generate_panel.php when the sizes are limited: the next one of a short list */
+function panel_fixed_width($width)
+{
+    foreach (array(150, 400, 800) as $step) {
+        if ($width <= $step) {
+            return $step;
+        }
+    }
+    return 1024;
+}
+
 function saveImageOnDisk($method, $filepath, $error_prefix)
 {
     if ($method == 'base64') {
