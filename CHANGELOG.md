@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.45
+
+- **`get_issues.php` indique si une observation a une photo** : nouveau champ `photo` (1, ou 0 si le fichier n'est pas sur
+  le serveur), en JSON, CSV et GeoJSON. L'application web (≥ 1.25.2) affiche alors directement son image par défaut, sans
+  demander une photo absente (erreurs `blocked_by_orb` dans la console du navigateur). Une photo remise en place plus
+  tard est prise en compte aussitôt.
+
 ## 0.0.44
 
 ### Suivi des résolutions (#388)

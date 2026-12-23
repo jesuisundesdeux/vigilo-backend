@@ -334,11 +334,12 @@ Un paramètre invalide (`format` inconnu, valeur non numérique pour `count`, `s
 - `json` : tableau d'[observations](#observations-2).
 - `geojson` : `FeatureCollection` de points (`[lon, lat]`), propriétés `name` (token + commentaire), `description`
   (URL de l'image `generate_panel.php` entre `{{ }}` + explications), `token`, `address`, `comment`, `explanation`,
-  `time`, `group`, `categorie`, `approved`, `usertypes`, `end_estimated`.
+  `time`, `group`, `categorie`, `approved`, `usertypes`, `usersubtypes`, `end_estimated`, `photo`.
 
 Depuis la 0.0.42, chaque observation porte `usertypes` (tableau d'identifiants de [types d'usager](#types-dusager),
 vide pour les observations créées avant le champ ; en CSV, ids séparés par `|`) et `end_estimated` (date de fin
-estimée, timestamp Unix en secondes, `0` = aucune). Ajout seulement, compatibilité préservée.
+estimée, timestamp Unix en secondes, `0` = aucune). Depuis la 0.0.45, `photo` indique si la photo est sur le serveur.
+Ajout seulement, compatibilité préservée.
 - `csv` (`text/csv`) : une ligne d'en-tête (champs de la première observation) puis une ligne par observation ; les
   virgules des valeurs sont remplacées par `_` et les retours à la ligne par des espaces. Réponse vide s'il n'y a
   aucune observation.
@@ -757,6 +758,7 @@ Valeurs de la base renvoyées en chaînes, sauf `status`, `group` et `distance`.
 | array | usertypes | Identifiants de [types d'usager](#types-dusager) ; tableau vide pour une observation sans type (en CSV, ids séparés par `\|`) | >= 0.0.42 |
 | array | usersubtypes | Identifiants de sous-types de [types d'usager](#types-dusager) ; tableau vide pour une observation sans sous-type (en CSV, ids séparés par `\|`) | >= 0.0.43 |
 | int | end_estimated | Date de fin estimée (timestamp Unix en secondes), `0` = aucune | >= 0.0.42 |
+| int | photo | 1 si la photo de l'observation est sur le serveur ; 0 sinon : `get_photo.php` et `generate_panel.php` répondraient 404 `PHOTONOTFOUND`, ne pas les appeler | >= 0.0.45 |
 | int | archived | 1 si l'observation est archivée, sinon 0 (uniquement avec `archived=1`) | >= 0.0.29 |
 | float | distance | Distance en mètres au point `lat`/`lon` (uniquement avec `lat`/`lon`/`radius`) | >= 0.0.1 |
 

@@ -94,6 +94,12 @@ class GetIssues
     return $v !== '' && $v !== '0';
   }
 
+  protected function hasPhoto($token) : bool
+  {
+    global $config;
+    return file_exists(__DIR__ . '/' . $config['DATA_PATH'] . 'images/' . basename($token) . '.jpg');
+  }
+
   protected function isPrivileged() : bool
   {
     return isset($this->authkey) && (getrole($this->authkey, $this->acls) == "admin" || getrole($this->authkey, $this->acls) == "moderator");
@@ -427,7 +433,9 @@ ORDER BY obs_time DESC
               ? array_map('intval', explode(',', $result['usersubtypes_concat']))
               : array(),
             // Estimated end date (#383): unix timestamp, 0 = none
-            "end_estimated" => intval($result['obs_end_estimated'])
+            "end_estimated" => intval($result['obs_end_estimated']),
+            // 0: no photo on the server, get_photo.php and generate_panel.php would answer 404 (since 0.0.45)
+            "photo" => $this->hasPhoto($result['obs_token']) ? 1 : 0
           );
           if ($this->archived == 1) {
             $issue['archived'] = intval($result['obs_archived']);
@@ -547,6 +555,7 @@ ORDER BY obs_time DESC
               'usertypes' => $value['usertypes'],
               'usersubtypes' => $value['usersubtypes'],
               'end_estimated' => $value['end_estimated'],
+              'photo' => $value['photo'],
             ),
           );
         }
