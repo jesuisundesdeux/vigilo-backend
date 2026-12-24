@@ -70,6 +70,34 @@ class Detection(unittest.TestCase):
         jpeg, faces, plates = blur_server.blur_bytes(data.tobytes())
         self.assertEqual((faces, plates), (0, 0))
 
+    def test_close_up_plate(self):
+        # Fills the photo: found by the passes on a reduced photo
+        x0, y0, x1, y1 = PLATE
+        close = decode(CAR)[y0 - 30:y1 + 30, x0 - 30:x1 + 30]
+        close = cv2.resize(close, None, fx=1024 / close.shape[1], fy=1024 / close.shape[1], interpolation=cv2.INTER_CUBIC)
+        before = close.copy()
+        self.assertEqual(blur_server.blur_image(close), (0, 1))
+        area = (200, 160, 800, 270)
+        self.assertGreater(difference(before, close, area), 10, 'plate masked')
+
+    def test_small_face(self):
+        # About 10 x 13 px, far away in a 1024 px photo: found on the enlarged photo (YuNet)
+        street = decode(STREET)
+        small = cv2.resize(street, None, fx=0.2, fy=0.2, interpolation=cv2.INTER_AREA)
+        photo = np.full_like(street, 114)
+        photo[:small.shape[0], :small.shape[1]] = small
+        faces, _ = blur_server.detect(photo)
+        self.assertTrue(any(x <= 182 <= x + w and y <= 56 <= y + h for x, y, w, h in faces), faces)
+
+    def test_dark_photo(self):
+        dark = (decode(STREET) * 0.1).astype(np.uint8)
+        faces, _ = blur_server.detect(dark)
+        self.assertTrue(any(x <= 910 <= x + w and y <= 282 <= y + h for x, y, w, h in faces), faces)
+
+    def test_tiny_photo(self):
+        for shape in ((1, 1, 3), (1, 500, 3), (500, 2, 3)):
+            self.assertEqual(blur_server.blur_image(np.full(shape, 200, np.uint8)), (0, 0))
+
     def test_not_an_image(self):
         self.assertIsNone(blur_server.blur_bytes(b'not an image'))
 

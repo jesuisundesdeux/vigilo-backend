@@ -8,7 +8,12 @@
   tard est prise en compte aussitôt.
 - **Image Docker en PHP 8.6** (8.5 avant), avec l'extension `mbstring`, que l'image PHP officielle ne contient plus. Le code reste
   compatible PHP 7.3 ; rien à faire sur les instances.
-- Serveur de floutage (`vigilo-blur`) : Python 3.14, OpenCV 5.1, NumPy 2.5 et ONNX Runtime 1.32.
+- **Serveur de floutage (`vigilo-blur`) : davantage de visages et de plaques trouvés.** La photo est analysée à trois
+  tailles au lieu d'une et les seuils sont plus bas : sur 870 photos annotées, 91 % des visages masqués (85 % avant) et
+  74 % des plaques (59 % avant). En contrepartie, un peu plus de zones masquées à tort et un traitement plus long
+  (environ 0,5 s par photo au lieu de 0,3 s, toujours sans carte graphique) ; la mémoire utilisée diminue. Réglages :
+  `BLUR_SIZES`, `BLUR_FACE_CONFIDENCE`, `BLUR_PLATE_CONFIDENCE`, `BLUR_FACE_THRESHOLD` (`blur-server/README.md`).
+- Serveur de floutage : Python 3.14, OpenCV 5.1, NumPy 2.5 et ONNX Runtime 1.32.
 
 ## 0.0.44
 
