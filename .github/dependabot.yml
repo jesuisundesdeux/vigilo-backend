@@ -20,6 +20,11 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    # The PHP 8.6 image has no mbstring (admin, webhooks): add it in the Dockerfile and test
+    # PHP 8.6 in the CI before removing this rule
+    ignore:
+      - dependency-name: php
+        versions: [">= 8.6"]
   - package-ecosystem: docker
     directory: /blur-server
     schedule:
@@ -29,6 +34,10 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    # No onnxruntime package for Python 3.15 yet: remove this rule once there is one
+    ignore:
+      - dependency-name: python
+        versions: [">= 3.15"]
   - package-ecosystem: pip
     directory: /blur-server
     schedule:
