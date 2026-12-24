@@ -16,6 +16,8 @@ Detection (CPU only, no GPU or network needed), as Panoramax does (SGBlur):
   the observation is about);
 - YuNet (OpenCV, models/face_detection_yunet_2023mar.onnx) in addition for the faces:
   it finds the close-up faces the street model may miss.
+The model looks at the photo at several sizes: the small ones find the close-up plates
+and faces, the large one those far away.
 
 Every detected area is pixelated then blurred: the result can not be reversed.
 
@@ -23,11 +25,11 @@ Settings (environment):
   BLUR_PORT              listening port (8000)
   BLUR_WORKERS           photos processed at the same time (2)
   BLUR_THREADS           CPU threads per photo for the model (number of CPUs / workers)
-  BLUR_SIZES             detection passes, image sizes in pixels (1024); "1024,2048" finds
-                         more small faces far away, about 5 times slower
-  BLUR_FACE_CONFIDENCE   minimum score of a face for the model (0.2, lower finds more)
-  BLUR_PLATE_CONFIDENCE  minimum score of a plate for the model (0.3)
-  BLUR_FACE_THRESHOLD    minimum score of a face for YuNet (0.6)
+  BLUR_SIZES             detection passes, image sizes in pixels (416,640,1024); "1024" is
+                         faster but misses more plates
+  BLUR_FACE_CONFIDENCE   minimum score of a face for the model (0.1, lower finds more)
+  BLUR_PLATE_CONFIDENCE  minimum score of a plate for the model (0.15)
+  BLUR_FACE_THRESHOLD    minimum score of a face for YuNet (0.5)
   BLUR_MAX_BYTES         maximum size of a photo (20 MB)
   BLUR_JPEG_QUALITY      quality of the returned JPEG (90)
   BLUR_MODEL             path of the detection model (models/yolo11s_panoramax.onnx)
@@ -53,23 +55,29 @@ CLASSES = ['sign', 'plate', 'face']
 
 WORKERS = max(1, int(os.environ.get('BLUR_WORKERS', '2')))
 THREADS = max(1, int(os.environ.get('BLUR_THREADS', str(max(1, (os.cpu_count() or 1) // WORKERS)))))
-SIZES = [max(320, int(s) // 32 * 32) for s in os.environ.get('BLUR_SIZES', '1024').split(',') if s.strip()]
-FACE_CONFIDENCE = float(os.environ.get('BLUR_FACE_CONFIDENCE', '0.2'))
-PLATE_CONFIDENCE = float(os.environ.get('BLUR_PLATE_CONFIDENCE', '0.3'))
-FACE_THRESHOLD = float(os.environ.get('BLUR_FACE_THRESHOLD', '0.6'))
+SIZES = [max(320, int(s) // 32 * 32) for s in os.environ.get('BLUR_SIZES', '416,640,1024').split(',') if s.strip()]
+FACE_CONFIDENCE = float(os.environ.get('BLUR_FACE_CONFIDENCE', '0.1'))
+PLATE_CONFIDENCE = float(os.environ.get('BLUR_PLATE_CONFIDENCE', '0.15'))
+FACE_THRESHOLD = float(os.environ.get('BLUR_FACE_THRESHOLD', '0.5'))
 MAX_BYTES = int(os.environ.get('BLUR_MAX_BYTES', str(20 * 1024 * 1024)))
 JPEG_QUALITY = int(os.environ.get('BLUR_JPEG_QUALITY', '90'))
-# YuNet runs on a copy of the photo at most this large (the areas are mapped back)
-FACE_MAX_SIDE = 1600
+# YuNet runs on a copy of the photo of this size (the areas are mapped back): enlarging
+# the 1024 px photos sent by the backend finds more small faces
+FACE_SIDE = 1600
 
 _options = onnxruntime.SessionOptions()
 _options.intra_op_num_threads = THREADS
 _options.inter_op_num_threads = 1
+# Gives the memory back after each photo (as fast, and half the memory when idle)
+_options.enable_cpu_mem_arena = False
 # One session for every thread: ONNX Runtime sessions can run concurrently
 _session = onnxruntime.InferenceSession(MODEL, _options, providers=['CPUExecutionProvider'])
 _input = _session.get_inputs()[0].name
 
-_local = threading.local()
+# cv2 detectors are not thread safe: one detector, used by one photo at a time (which
+# also limits the memory it needs)
+_faces = cv2.FaceDetectorYN.create(FACE_MODEL, '', (320, 320), FACE_THRESHOLD, 0.3, 5000)
+_faces_lock = threading.Lock()
 _workers = threading.BoundedSemaphore(WORKERS)
 
 
@@ -105,21 +113,15 @@ def _yolo(img, size):
     return found
 
 
-def _yunet():
-    # cv2 detectors are not thread safe: one per thread
-    if not hasattr(_local, 'faces'):
-        _local.faces = cv2.FaceDetectorYN.create(FACE_MODEL, '', (320, 320), FACE_THRESHOLD, 0.3, 5000)
-    return _local.faces
-
-
 def _yunet_faces(img):
     """Boxes (x, y, w, h) of the faces found by YuNet."""
     H, W = img.shape[:2]
-    scale = min(1.0, FACE_MAX_SIDE / max(H, W))
-    work = cv2.resize(img, (int(W * scale), int(H * scale)), interpolation=cv2.INTER_AREA) if scale < 1 else img
-    detector = _yunet()
-    detector.setInputSize((work.shape[1], work.shape[0]))
-    _, found = detector.detect(work)
+    scale = FACE_SIDE / max(H, W)
+    work = cv2.resize(img, (max(1, round(W * scale)), max(1, round(H * scale))),
+                      interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    with _faces_lock:
+        _faces.setInputSize((work.shape[1], work.shape[0]))
+        _, found = _faces.detect(work)
     return [tuple(int(v / scale) for v in f[:4]) for f in (found if found is not None else [])]
 
 
