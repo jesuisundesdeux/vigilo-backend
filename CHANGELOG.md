@@ -8,6 +8,7 @@
   tard est prise en compte aussitôt.
 - **Image Docker en PHP 8.6** (8.5 avant), avec l'extension `mbstring`, que l'image PHP officielle ne contient plus. Le code reste
   compatible PHP 7.3 ; rien à faire sur les instances.
+- Serveur de floutage (`vigilo-blur`) : Python 3.14, OpenCV 5.1, NumPy 2.5 et ONNX Runtime 1.32.
 
 ## 0.0.44
 
