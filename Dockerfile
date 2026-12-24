@@ -8,15 +8,17 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libfreetype6-dev \
         libjpeg62-turbo-dev \
+        libonig-dev \
         libpng-dev \
         libzip-dev \
         unzip \
         default-mysql-client \
     && rm -rf /var/lib/apt/lists/*
 
-# PHP extensions
+# PHP extensions (mbstring is no longer built in the official image since PHP 8.6)
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j$(nproc) gd mysqli exif zip
+    && docker-php-ext-install -j$(nproc) gd mysqli exif zip \
+    && { php -m | grep -qix mbstring || docker-php-ext-install -j$(nproc) mbstring; }
 
 RUN a2enmod remoteip rewrite headers
 
