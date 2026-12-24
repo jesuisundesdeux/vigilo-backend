@@ -6,7 +6,8 @@
   le serveur), en JSON, CSV et GeoJSON. L'application web (≥ 1.25.2) affiche alors directement son image par défaut, sans
   demander une photo absente (erreurs `blocked_by_orb` dans la console du navigateur). Une photo remise en place plus
   tard est prise en compte aussitôt.
-- Image Docker : l'extension `mbstring` est installée si l'image PHP officielle ne la contient plus (à partir de PHP 8.6).
+- **Image Docker en PHP 8.6** (8.5 avant), avec l'extension `mbstring`, que l'image PHP officielle ne contient plus. Le code reste
+  compatible PHP 7.3 ; rien à faire sur les instances.
 
 ## 0.0.44
 
